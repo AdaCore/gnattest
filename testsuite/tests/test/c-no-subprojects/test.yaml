@@ -1,0 +1,6 @@
+description: Check C test selection with --no-subprojects and test placement
+  for the root and imported projects with --tests-root and --subdirs.
+  Ada and C sources in sibling directories must share the same test root.
+  An excluded subproject's test directory is available for the harness.
+
+driver: python_script

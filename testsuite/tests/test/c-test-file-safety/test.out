@@ -1,0 +1,25 @@
+gnattest: (c) foo_bar.c: skeleton generation skipped; its test file /tests/test_foo_bar.c is already the one of foo-bar.c. Rename one of the two sources.
+== generated
+['test_foo_bar.c', 'test_k.c', 'test_s.c']
+TEST(k, cnt) {
+TEST(k, use) {
+TEST(k, other) {
+gnattest: (c) foo_bar.c: skeleton generation skipped; its test file /tests/test_foo_bar.c is already the one of foo-bar.c. Rename one of the two sources.
+== after replacing the prelude
+// function-hash: 3caaa4535ca5e425
+TEST(k, cnt) {
+    TEST_ASSERT_EQUAL_INT(3, cnt(3)); /* my body */
+// function-hash: 614e2c67cee49afd
+TEST(k, use) {
+// function-hash: 753094c5c6619308
+TEST(k, other) {
+gnattest: (c) foo_bar.c: skeleton generation skipped; its test file /tests/test_foo_bar.c is already the one of foo-bar.c. Rename one of the two sources.
+gnattest: (c) /tests/test_k.c:14: damaged generated marker block; refusing to regenerate the file, which could lose test code. Restore the markers, as gnattest writes them.
+gnattest: (c) foo_bar.c: skeleton generation skipped; its test file /tests/test_foo_bar.c is already the one of foo-bar.c. Rename one of the two sources.
+== without the subproject
+['test_foo_bar.c', 'test_k.c', 'test_s.c']
+gnattest: (c) foo_bar.c: skeleton generation skipped; its test file /tests/test_foo_bar.c is already the one of foo-bar.c. Rename one of the two sources.
+gnattest: (c) /tests/test_k.c: unit no longer exists; renamed to test_k.c.stale, which is not built, to keep its test cases.
+== k.c removed
+['test_foo_bar.c', 'test_k.c.stale', 'test_s.c']
+    TEST_ASSERT_EQUAL_INT(3, cnt(3)); /* my body */

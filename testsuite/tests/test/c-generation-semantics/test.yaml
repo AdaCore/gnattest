@@ -1,0 +1,9 @@
+description:
+    Pin down the C skeleton generation semantics. A forward declaration
+    followed by the function definition yields a single TEST skeleton; a
+    static function defined in the implementation file gets no skeleton
+    (the test translation unit could not call it); a function declared in the header but defined in
+    another unit gets no skeleton (only declarations located in the
+    processed .c file are considered).
+
+driver: python_script

@@ -42,6 +42,7 @@ with Langkit_Support.Errors;
 with Langkit_Support.Text;
 
 with GPR2;
+with GPR2.Containers; use GPR2.Containers;
 pragma Warnings (Off);
 with GPR2.Build.Source.Sets;
 pragma Warnings (On);
@@ -67,6 +68,7 @@ with Test.Harness.Source_Table;
 with Test.Mapping;
 with Test.Setup;
 with Test.Skeleton;
+with Test.Skeleton.C;
 with Test.Skeleton.Source_Table;
 with Test.Suite_Min;
 
@@ -97,15 +99,29 @@ package body Test.Actions is
    --  switch according to Status. If values come from project attributes
    --  they do not override already stored ones.
 
-   procedure Check_Direct;
+   procedure Collect_C_Output_Sources
+     (Selected             : GPR2.Build.Source.Sets.Object;
+      Sources, Source_Dirs : in out Filename_Set);
+   --  Add C implementations from Selected to Sources, excluding externally
+   --  built projects. Include their directories in Source_Dirs so Ada and C
+   --  share a common root for --tests-root.
+
+   procedure Process_C_Sources (Selected : GPR2.Build.Source.Sets.Object);
+   --  Generate Unity skeletons for the C implementations in Selected using
+   --  their assigned output directories. Keep existing tests for visible C
+   --  sources excluded from this run.
+
+   procedure Check_Test_Dirs (Destinations : Filename_Set);
+
+   procedure Check_Direct (Sources : Filename_Set);
    --  Checks if there are no intersections between target and source dirs.
    --  If everything is fine, tries to create target dirs.
 
-   procedure Check_Subdir;
+   procedure Check_Subdir (Sources : Filename_Set);
    --  Checks if there are no intersections between target and source dirs.
    --  If everything is fine, tries to create all target subdirs.
 
-   procedure Check_Separate_Root;
+   procedure Check_Separate_Root (Sources, Source_Dirs : Filename_Set);
    --  Checks if there are no intersections between target and source dirs.
    --  If everything is fine, tries to create a directory hierarchy similar
    --  to one of the tested sources.
@@ -114,8 +130,7 @@ package body Test.Actions is
    --  Checks if there are no intersections between stub and source dirs and
    --  between stub and test dirs.
 
-   function Non_Null_Intersection
-     (Left : File_Array_Access; Right : File_Array) return Boolean;
+   function Non_Null_Intersection (Left, Right : File_Array) return Boolean;
    --  Returns True if two file arrays have at least one common file.
 
    procedure Process_Additional_Tests (Cmd : Command_Line);
@@ -252,6 +267,212 @@ package body Test.Actions is
          end if;
       end;
    end Process_File;
+
+   function Is_C_Implementation (F : GPR2.Build.Source.Object) return Boolean
+   is (F.Language = GPR2.C_Language
+       and then To_Lower (Extension (F.Path_Name.String_Value)) = "c");
+   --  Only .c files get Unity skeletons, even with custom GPR naming rules
+
+   ------------------------------
+   -- Collect_C_Output_Sources --
+   ------------------------------
+
+   procedure Collect_C_Output_Sources
+     (Selected             : GPR2.Build.Source.Sets.Object;
+      Sources, Source_Dirs : in out Filename_Set) is
+   begin
+      for F of Selected loop
+         if Is_C_Implementation (F)
+           and then not F.Owning_View.Is_Externally_Built
+         then
+            Sources.Include (F.Path_Name.Value);
+            Source_Dirs.Include (F.Path_Name.Dir_Name);
+         end if;
+      end loop;
+   end Collect_C_Output_Sources;
+
+   -----------------------
+   -- Process_C_Sources --
+   -----------------------
+
+   procedure Process_C_Sources (Selected : GPR2.Build.Source.Sets.Object) is
+      Include_Args : Test.Common.String_Lists.List;
+
+      function Clang_Args
+        (F : GPR2.Build.Source.Object) return Test.Common.String_Lists.List;
+      --  Combine the selected source directories with the preprocessing
+      --  switches from F's project. File-specific switches override the
+      --  C language switches for that project.
+
+      ----------------
+      -- Clang_Args --
+      ----------------
+
+      function Clang_Args
+        (F : GPR2.Build.Source.Object) return Test.Common.String_Lists.List
+      is
+         use GPR2.Project.Registry.Attribute;
+
+         Args       : Test.Common.String_Lists.List := Include_Args;
+         Attr_Value : GPR2.Project.Attribute.Object;
+
+         function Is_Preprocessor_Switch (S : String) return Boolean
+         is (S'Length > 2
+             and then
+               (S (S'First .. S'First + 1) in "-I" | "-D" | "-U"
+                or else Ada.Strings.Fixed.Index (S, "-std=") = S'First
+                or else Ada.Strings.Fixed.Index (S, "-isystem") = S'First
+                or else Ada.Strings.Fixed.Index (S, "-iquote") = S'First
+                or else Ada.Strings.Fixed.Index (S, "-include") = S'First
+                or else Ada.Strings.Fixed.Index (S, "--sysroot") = S'First
+                or else S = "-nostdinc"));
+         --  Only preprocessor-relevant switches are forwarded to libclang
+
+         function Takes_Separate_Value (S : String) return Boolean
+         is (S
+             in "-I"
+              | "-D"
+              | "-U"
+              | "-isystem"
+              | "-iquote"
+              | "-include"
+              | "--sysroot");
+         --  True when S takes its operand from the next project argument
+
+         procedure Forward (Switches : GPR2.Project.Attribute.Object);
+         --  Append preprocessing switches to Args in project order so a
+         --  later -D or -U can override an earlier one.
+
+         -------------
+         -- Forward --
+         -------------
+
+         procedure Forward (Switches : GPR2.Project.Attribute.Object) is
+            use Ada.Strings.Unbounded;
+            Pending : Unbounded_String;
+            --  A value-taking option awaiting its argument
+            --  in the next list element.
+         begin
+            for Sw of Switches.Values loop
+               if Length (Pending) > 0 then
+                  --  Only single-letter options can be joined
+                  --  to their value: the others,
+                  --  "--sysroot<dir>" say, stay two arguments.
+                  if Length (Pending) = 2 then
+                     Args.Append (To_String (Pending) & Sw.Text);
+                  else
+                     Args.Append (To_String (Pending));
+                     Args.Append (Sw.Text);
+                  end if;
+                  Pending := Null_Unbounded_String;
+               elsif Takes_Separate_Value (Sw.Text) then
+                  Pending := To_Unbounded_String (Sw.Text);
+               elsif Is_Preprocessor_Switch (Sw.Text) then
+                  Args.Append (Sw.Text);
+               end if;
+            end loop;
+            if Length (Pending) > 0 then
+               Args.Append (To_String (Pending));
+            end if;
+         end Forward;
+      begin
+         if F.Owning_View.Check_Attribute
+              (Compiler.Switches,
+               Index  =>
+                 GPR2.Project.Attribute_Index.Create_Source
+                   (F.Path_Name.Simple_Name),
+               Result => Attr_Value)
+         then
+            Forward (Attr_Value);
+         else
+            for Id in 1 .. 2 loop
+               if F.Owning_View.Check_Attribute
+                    ((if Id = 1
+                      then Compiler.Default_Switches
+                      else Compiler.Switches),
+                     Index  =>
+                       GPR2.Project.Attribute_Index.Create (GPR2.C_Language),
+                     Result => Attr_Value)
+               then
+                  Forward (Attr_Value);
+               end if;
+            end loop;
+         end if;
+         return Args;
+      end Clang_Args;
+
+   begin
+      --  Every source directory of the selected closure is an
+      --  include search path, so that the unit's own headers and
+      --  those of its dependencies resolve during parsing.
+
+      for F of Selected loop
+         if not F.Owning_View.Is_Externally_Built then
+            declare
+               Switch : constant String :=
+                 "-I"
+                 & Ada.Directories.Containing_Directory
+                     (F.Path_Name.String_Value);
+            begin
+               if not Include_Args.Contains (Switch) then
+                  Include_Args.Append (Switch);
+               end if;
+            end;
+         end if;
+      end loop;
+
+      --  A unit out of this run, with --no-subprojects for instance,
+      --  still has its test file: it is not stale.
+
+      for F of Project_Tree.Root_Project.Visible_Sources loop
+         if Is_C_Implementation (F) then
+            Test.Skeleton.C.Note_Source (F.Path_Name.String_Value);
+         end if;
+      end loop;
+
+      for F of Selected loop
+         if F.Language in GPR2.C_Language | GPR2.CPP_Language
+           and then not F.Owning_View.Is_Externally_Built
+         then
+            declare
+               P   : constant String := F.Path_Name.String_Value;
+               Ext : constant String :=
+                 To_Lower (Ada.Directories.Extension (P));
+            begin
+               --  Only process implementation files; skip headers
+
+               if Is_C_Implementation (F) then
+                  Test.Skeleton.C.Process_Source
+                    (P,
+                     Test.Skeleton.Source_Table.Get_Source_Output_Dir (P),
+                     Clang_Args (F));
+                  Test.Common.Has_C_Tests := True;
+               elsif Ext in "cpp" | "cc" | "cxx" then
+                  Test.Common.Report_Std
+                    ("gnattest (cpp): C++ source "
+                     & Ada.Directories.Simple_Name (P)
+                     & " not yet supported; skipping.");
+               elsif F.Language = GPR2.C_Language and then Ext /= "h" then
+                  Test.Common.Report_Std
+                    ("gnattest (c): unsupported C source extension"
+                     & " for "
+                     & Ada.Directories.Simple_Name (P)
+                     & "; skipping.");
+               end if;
+            end;
+         end if;
+      end loop;
+
+      --  A source removed since the last run leaves its generated test
+      --  file behind. The C driver runs every test file of its
+      --  Source_Dirs, so a stale file would keep building and running.
+      --  Archive the ones we own now that the set of processed units is
+      --  complete.
+
+      if Test.Common.Has_C_Tests then
+         Test.Skeleton.C.Remove_Stale_Tests;
+      end if;
+   end Process_C_Sources;
 
    ----------
    -- Init --
@@ -1101,16 +1322,32 @@ package body Test.Actions is
 
       end if;
 
-      case Output_Mode is
-         when Direct_Mode =>
-            Check_Direct;
+      declare
+         Selected             : constant GPR2.Build.Source.Sets.Object :=
+           (if Source_Selection_Switches.Arg (Cmd) = No_Subprojects
+            then Root_Prj.Sources
+            else Root_Prj.Visible_Sources);
+         Sources, Source_Dirs : Filename_Set;
+      begin
+         Test.Skeleton.Source_Table.Collect_Output_Sources
+           (Sources, Source_Dirs);
+         Collect_C_Output_Sources (Selected, Sources, Source_Dirs);
 
-         when Subdir_Mode =>
-            Check_Subdir;
+         case Output_Mode is
+            when Direct_Mode =>
+               Check_Direct (Sources);
 
-         when Root_Mode   =>
-            Check_Separate_Root;
-      end case;
+            when Subdir_Mode =>
+               Check_Subdir (Sources);
+
+            when Root_Mode   =>
+               Check_Separate_Root (Sources, Source_Dirs);
+         end case;
+
+         if not Test.Common.Harness_Only then
+            Process_C_Sources (Selected);
+         end if;
+      end;
 
       --  Instrumentation
 
@@ -1421,7 +1658,20 @@ package body Test.Actions is
    procedure Generate_Tests (Cmd : Command_Line) is
       Src_Prj : constant String :=
         Project_Tree.Root_Project.Path_Name.String_Value;
+
+      C_Only : constant Boolean :=
+        Test.Common.Has_C_Tests
+        and then
+          not Project_Tree.Root_Project.Language_Ids.Contains
+                (GPR2.Ada_Language);
    begin
+      --  A project with no Ada language needs no Ada harness at all. The
+      --  Ada runner, projects, makefile and mapping would force an Ada
+      --  toolchain on a pure-C project.
+      if C_Only then
+         return;
+      end if;
+
       if Test.Common.Stub_Mode_ON then
          Test.Harness.Generate_Stub_Test_Driver_Projects (Src_Prj);
       elsif Arg (Cmd, Separate_Drivers) /= null then
@@ -2006,14 +2256,13 @@ package body Test.Actions is
    -- Non_Null_Intersection --
    ---------------------------
 
-   function Non_Null_Intersection
-     (Left : File_Array_Access; Right : File_Array) return Boolean is
+   function Non_Null_Intersection (Left, Right : File_Array) return Boolean is
    begin
       for J in Left'Range loop
          declare
             Left_Str : constant String :=
               Normalize_Pathname
-                (Name           => Left.all (J).Display_Full_Name,
+                (Name           => Left (J).Display_Full_Name,
                  Resolve_Links  => False,
                  Case_Sensitive => False);
          begin
@@ -2038,385 +2287,218 @@ package body Test.Actions is
       return False;
    end Non_Null_Intersection;
 
-   ------------------
-   -- Check_Direct --
-   ------------------
+   ---------------------
+   -- Check_Test_Dirs --
+   ---------------------
 
-   procedure Check_Direct is
+   procedure Check_Test_Dirs (Destinations : Filename_Set) is
       use Test.Common;
-
-      TD_Name        : constant Virtual_File :=
-        GNATCOLL.VFS.Create (+Test_Dir_Name.all);
-      Future_Dirs    : File_Array_Access := new File_Array'(Empty_File_Array);
-      Harness_Dir_Ar : constant File_Array (1 .. 1) :=
-        [1 => Create (+(Harness_Dir_Str.all))];
-
-      All_Source_Locations : constant File_Array :=
-        To_File_Array (Recursive_Source_Dirs);
+      Future_Dirs : constant File_Array :=
+        [for D of Destinations => GNATCOLL.VFS.Create (+String (D))];
    begin
-      if TD_Name.Is_Absolute_Path then
-         Append (Future_Dirs, GNATCOLL.VFS.Create (+Test_Dir_Name.all));
-      else
-         for View of Project_Tree.Ordered_Views loop
-            if View.Kind in GPR2.With_Object_Dir_Kind then
-               Append
-                 (Future_Dirs,
-                  GNATCOLL.VFS.Create
-                    (GNATCOLL.VFS."+"
-                       (View.Object_Directory.String_Value
-                        & Dir_Sep
-                        & Test_Dir_Name.all)));
-            end if;
-         end loop;
-      end if;
-
-      if Non_Null_Intersection (Future_Dirs, All_Source_Locations) then
+      if Non_Null_Intersection
+           (Future_Dirs, To_File_Array (Recursive_Source_Dirs))
+      then
          Cmd_Error_No_Help
-           ("invalid output directory, cannot mix up " & "tests and sources");
+           ("invalid output directory, cannot mix up tests and sources");
       end if;
 
-      if Non_Null_Intersection (Future_Dirs, Harness_Dir_Ar) then
+      if Non_Null_Intersection (Future_Dirs, [Create (+Harness_Dir_Str.all)])
+      then
          Cmd_Error_No_Help
            ("invalid output directory, cannot mix up "
             & "tests and infrastructure");
       end if;
+   end Check_Test_Dirs;
 
-      Unchecked_Free (Future_Dirs);
+   ------------------
+   -- Check_Direct --
+   ------------------
 
-      Test.Skeleton.Source_Table.Set_Direct_Output;
+   procedure Check_Direct (Sources : Filename_Set) is
+      use Test.Common;
+      Absolute     : constant Boolean := Is_Absolute_Path (Test_Dir_Name.all);
+      Destinations : Filename_Set;
+   begin
+      if Absolute then
+         Destinations.Include (GPR2.Filename_Type (Test_Dir_Name.all));
+      else
+         for View of Project_Tree.Ordered_Views loop
+            if View.Kind in GPR2.With_Object_Dir_Kind then
+               Destinations.Include
+                 (GPR2.Filename_Type
+                    (Direct_Test_Dir (View.Object_Directory.String_Value)));
+            end if;
+         end loop;
+      end if;
+      Check_Test_Dirs (Destinations);
+
+      for Source of Sources loop
+         Test.Skeleton.Source_Table.Set_Output_Dir
+           (String (Source),
+            (if Absolute
+             then Test_Dir_Name.all
+             else
+               Direct_Test_Dir
+                 (Src (String (Source))
+                    .Owning_View
+                    .Object_Directory
+                    .String_Value)));
+      end loop;
    end Check_Direct;
 
    ------------------
    -- Check_Subdir --
    ------------------
 
-   procedure Check_Subdir is
+   procedure Check_Subdir (Sources : Filename_Set) is
       use Test.Common;
-
-      Future_Dirs : File_Array_Access := new File_Array'(Empty_File_Array);
-      --  List of dirs to be generated. The list is checked for intersections
-      --  with source dirs before any new directories are created.
-
-      Harness_Dir_Ar : constant File_Array (1 .. 1) :=
-        [1 => Create (+(Harness_Dir_Str.all))];
-
-      All_Source_Locations : constant File_Array :=
-        To_File_Array (Recursive_Source_Dirs);
-
+      use type GPR2.Filename_Optional;
+      Destinations : Filename_Set;
    begin
-      for Loc of All_Source_Locations loop
-         Append (Future_Dirs, Loc / (+Test_Subdir_Name.all));
+      for Dir of Recursive_Source_Dirs loop
+         Destinations.Include
+           (Dir.Dir_Name & GPR2.Filename_Type (Test_Subdir_Name.all));
       end loop;
+      Check_Test_Dirs (Destinations);
 
-      if Non_Null_Intersection (Future_Dirs, All_Source_Locations) then
-         Cmd_Error_No_Help
-           ("invalid output directory, cannot mix up " & "tests and sources");
-      end if;
-
-      if Non_Null_Intersection (Future_Dirs, Harness_Dir_Ar) then
-         Cmd_Error_No_Help
-           ("invalid output directory, cannot mix up "
-            & "tests and infrastructure");
-      end if;
-
-      Test.Skeleton.Source_Table.Set_Subdir_Output;
+      for Source of Sources loop
+         Test.Skeleton.Source_Table.Set_Output_Dir
+           (String (Source), Subdir_Test_Dir (String (Source)));
+      end loop;
    end Check_Subdir;
 
    -------------------------
    -- Check_Separate_Root --
    -------------------------
 
-   procedure Check_Separate_Root is
+   procedure Check_Separate_Root (Sources, Source_Dirs : Filename_Set) is
       use Test.Common;
+      Absolute     : constant Boolean :=
+        Is_Absolute_Path (Separate_Root_Dir.all);
+      Destinations : Filename_Set;
 
-      Root_Dir_VF : constant Virtual_File :=
-        GNATCOLL.VFS.Create (+Separate_Root_Dir.all);
-      --  Virtual file corresponding to the value passed to --tests-root
+      procedure Include_Directory
+        (Root : in out GPR2.Path_Name.Object; Dir : GPR2.Path_Name.Object);
+      --  Keep the deepest common ancestor of the directories seen so far.
+      --  Report an error if they have no common root.
 
-      Tmp, Buff : String_Access;
+      procedure Set_Destination
+        (Source : GPR2.Filename_Type;
+         Base   : String;
+         Root   : GPR2.Path_Name.Object);
+      --  Mirror Source's directory below Base after stripping Root. For an
+      --  absolute --tests-root, omit directories used only by Ada body
+      --  references from collision checks.
 
-      Maximin_Root : String_Access;
-      --  Longest common prefix for all source files. If Root_Dir_VF is an
-      --  absolute path this is computed taking into account all source files,
-      --  otherwise this is computed per-project.
-      --
-      --  For instance, if we have two files in the project tree, one at
-      --  /foo/bar/baz/qux.ads and the other one at /foo/bar/baz-top/blop.ads,
-      --  this should be computed to /foo/bar/
+      -----------------------
+      -- Include_Directory --
+      -----------------------
 
-      Root_Length : Integer;
-      --  Shortcut for Maximin_Root.all'Length.
-
-      Future_Dirs : File_Array_Access := new File_Array'(Empty_File_Array);
-      --  List of dirs to be generated. The list is checked for intersections
-      --  with source dirs before any new directories are created.
-
-      Harness_Dir_Ar : constant File_Array (1 .. 1) :=
-        [1 => Create (+(Harness_Dir_Str.all))];
-
-      All_Source_Locations : constant GNATCOLL.VFS.File_Array :=
-        To_File_Array (Recursive_Source_Dirs);
-
-      Files : GPR2.Build.Source.Sets.Object;
-
-      Local_Separate_Root_Dir : String_Access;
-
-      function Common_Root (Left : String; Right : String) return String;
-      --  Returns the coincident beginning of both paths or an empty string.
-
-      -------------------
-      --  Common_Root  --
-      -------------------
-
-      function Common_Root (Left : String; Right : String) return String is
-         Idxl : Integer := Left'First;
-         Idxr : Integer := Right'First;
-
-         Last_Dir_Sep_Index : Integer := Idxl - 1;
-         --  We need to check for the following:
-         --  ...somepath/dir/
-         --  ...somepath/directory/
-
+      procedure Include_Directory
+        (Root : in out GPR2.Path_Name.Object; Dir : GPR2.Path_Name.Object) is
       begin
-         if Left = "" or Right = "" then
-            return "";
-         end if;
-
-         loop
-            if Left (Idxl) = Dir_Sep and then Right (Idxr) = Dir_Sep then
-               Last_Dir_Sep_Index := Idxl;
-            end if;
-
-            if Left (Idxl) /= Right (Idxr) then
-               return Left (Left'First .. Last_Dir_Sep_Index);
-            end if;
-
-            exit when Idxl = Left'Last or Idxr = Right'Last;
-
-            Idxl := Idxl + 1;
-            Idxr := Idxr + 1;
-         end loop;
-
-         return Left (Left'First .. Idxl);
-      end Common_Root;
-
-   begin
-      if Root_Dir_VF.Is_Absolute_Path then
-
-         --  Absolute path passed to `--tests-root`.
-         --
-         --  Compute the common path for all sources <root>. All sources are
-         --  thus of the form <root>/<unique_part>/simple_name.
-         --
-         --  The test for each source will thus be placed in
-         --  Root_Dir_VF/<unique_part>
-         --
-         --  For instance, if we have a project with a source
-         --  /foo/bar/baz/src/qux.ads and another one with a source
-         --  /foo/bar/mlem/src/plop.ads,
-         --  then the <common_part> would be /foo/bar/, and the <unique_part>
-         --  would be baz/src for the first source, and mlem/src for
-         --  the second.
-
-         Test.Skeleton.Source_Table.Reset_Location_Iterator;
-         Tmp := new String'(Test.Skeleton.Source_Table.Next_Source_Location);
-         Maximin_Root := new String'(Tmp.all);
-
-         loop
-            Tmp :=
-              new String'(Test.Skeleton.Source_Table.Next_Source_Location);
-            exit when Tmp.all = "";
-
-            Buff := new String'(Common_Root (Tmp.all, Maximin_Root.all));
-
-            if Buff.all = "" then
+         if Root.Is_Defined then
+            Root := Root.Common_Prefix (Dir);
+            if not Root.Is_Defined then
                Cmd_Error_No_Help
                  ("gnattest: sources have different root dirs, "
                   & "cannot apply separate root output");
             end if;
+         else
+            Root := Dir;
+         end if;
+      end Include_Directory;
 
-            Free (Maximin_Root);
-            Maximin_Root := new String'(Buff.all);
-            Free (Buff);
-            Free (Tmp);
-         end loop;
+      ---------------------
+      -- Set_Destination --
+      ---------------------
 
-         Root_Length := Maximin_Root.all'Length;
+      procedure Set_Destination
+        (Source : GPR2.Filename_Type;
+         Base   : String;
+         Root   : GPR2.Path_Name.Object)
+      is
+         Dir  : constant String :=
+           GNAT.Directory_Operations.Dir_Name (String (Source));
+         Dest : constant String :=
+           Root_Dest
+             (Base,
+              Dir,
+              (if Root.Is_Defined then Root.Dir_Name'Length else 0));
+      begin
+         Test.Skeleton.Source_Table.Set_Output_Dir (String (Source), Dest);
+         if not Absolute
+           or else Source_Dirs.Contains (GPR2.Filename_Type (Dir))
+         then
+            Destinations.Include (GPR2.Filename_Type (Dest));
+         end if;
+      end Set_Destination;
 
-         Separate_Root_Dir :=
-           new String'
-             (Normalize_Pathname
-                (Name           => Separate_Root_Dir.all,
+   begin
+      if Absolute then
+         declare
+            Root : GPR2.Path_Name.Object;
+            Base : constant String :=
+              Normalize_Pathname
+                (Separate_Root_Dir.all,
                  Resolve_Links  => False,
-                 Case_Sensitive => False));
-
-         Test.Skeleton.Source_Table.Reset_Location_Iterator;
-
-         loop
-            Tmp :=
-              new String'(Test.Skeleton.Source_Table.Next_Source_Location);
-            exit when Tmp.all = "";
-
-            Append
-              (Future_Dirs,
-               GNATCOLL.VFS.Create
-                 (+(Separate_Root_Dir.all
-                    & Dir_Sep
-                    & Tmp.all (Root_Length + 1 .. Tmp.all'Last))));
-
-            Free (Tmp);
-         end loop;
-
-         if Non_Null_Intersection (Future_Dirs, All_Source_Locations) then
-            Cmd_Error_No_Help
-              ("invalid output directory, cannot mix up "
-               & "tests and sources");
-         end if;
-
-         if Non_Null_Intersection (Future_Dirs, Harness_Dir_Ar) then
-            Cmd_Error_No_Help
-              ("invalid output directory, cannot mix up "
-               & "tests and infrastructure");
-         end if;
-
-         Test.Skeleton.Source_Table.Set_Separate_Root (Maximin_Root.all);
+                 Case_Sensitive => False);
+         begin
+            for Dir of Source_Dirs loop
+               Include_Directory (Root, GPR2.Path_Name.Create_Directory (Dir));
+            end loop;
+            for Source of Sources loop
+               Set_Destination (Source, Base, Root);
+            end loop;
+         end;
       else
-
-         --  Same idea as the absolute path, except we only need to compute the
-         --  common part among the sources of a single project. The Root_Dir_VF
-         --  path is interpreted relative to the object directory of each
-         --  project.
-
          for View of Project_Tree.Ordered_Views loop
-
-            --  Skip externally built and abstract projects
-
-            if View.Is_Externally_Built or else View.Kind = GPR2.K_Abstract
+            if not View.Is_Externally_Built
+              and then View.Kind /= GPR2.K_Abstract
             then
-               goto Next;
-            end if;
+               declare
+                  Root  : GPR2.Path_Name.Object;
+                  Dirs  : constant GPR2.Path_Name.Set.Object :=
+                    View.Source_Directories;
+                  Files : constant GPR2.Build.Source.Sets.Object :=
+                    View.Sources;
+                  Base  : constant String :=
+                    Normalize_Pathname
+                      (View.Object_Directory.String_Value
+                       & Dir_Sep
+                       & Separate_Root_Dir.all,
+                       Case_Sensitive => False);
+               begin
+                  --  Keep a declared source directory as the root if it
+                  --  contains all the others, even if it has no sources.
 
-            --  As the test root is local to each project, reset it as well as
-            --  the length of each project to ensure we don't have any funny
-            --  business.
-
-            if Maximin_Root /= null then
-               Free (Maximin_Root);
-            end if;
-            Root_Length := 0;
-
-            --  First check wether some source directory contains all the
-            --  others. If so, use that as starting root candidate to ensure
-            --  we fully replicate the source directory nesting.
-
-            declare
-               Common_Root_Dir : String_Access;
-               Dirs            : constant GPR2.Path_Name.Set.Object :=
-                 View.Source_Directories;
-            begin
-               Common_Root_Dir := new String'(Dirs.First_Element.String_Value);
-
-               for Dir of Dirs loop
-                  Tmp := new String'(Dir.String_Value);
-                  Buff :=
-                    new String'(Common_Root (Tmp.all, Common_Root_Dir.all));
-
-                  if Buff.all = "" then
-                     Cmd_Error_No_Help
-                       ("gnattest: sources have different root dirs, "
-                        & "cannot apply separate root output");
+                  for Dir of Dirs loop
+                     Include_Directory (Root, Dir);
+                  end loop;
+                  if not Dirs.Contains (Root) then
+                     Root := GPR2.Path_Name.Undefined;
                   end if;
+                  for F of Files loop
+                     Include_Directory
+                       (Root, F.Path_Name.Containing_Directory);
+                  end loop;
 
-                  Free (Common_Root_Dir);
-                  Common_Root_Dir := new String'(Buff.all);
-                  Free (Buff);
-                  Free (Tmp);
-               end loop;
-
-               for Dir of Dirs loop
-                  if Dir.String_Value = Common_Root_Dir.all then
-                     Maximin_Root := Common_Root_Dir;
-                     exit;
-                  end if;
-               end loop;
-            end;
-
-            --  Refine the root, in case there was no nesting between all the
-            --  source dirs, or a source file lives outside of one of the
-            --  source dirs.
-
-            Files := View.Sources;
-            for F of Files loop
-               if Maximin_Root = null then
-                  Maximin_Root := new String'(F.Path_Name.String_Value);
-               end if;
-               Tmp := new String'(F.Path_Name.String_Value);
-               Buff := new String'(Common_Root (Tmp.all, Maximin_Root.all));
-
-               if Buff.all = "" then
-                  Cmd_Error_No_Help
-                    ("gnattest: sources have different root dirs, "
-                     & "cannot apply separate root output");
-               end if;
-
-               Free (Maximin_Root);
-               Maximin_Root := new String'(Buff.all);
-               Free (Buff);
-               Free (Tmp);
-            end loop;
-
-            Root_Length := Maximin_Root.all'Length;
-
-            Local_Separate_Root_Dir :=
-              new String'
-                (Normalize_Pathname
-                   (Name           =>
-                      View.Object_Directory.String_Value
-                      & Dir_Sep
-                      & Separate_Root_Dir.all,
-                    Case_Sensitive => False));
-
-            for F of Files loop
-               if F.Unit.Kind = GPR2.S_Spec
-                 and then
-                   Test.Skeleton.Source_Table.Source_Present
-                     (F.Path_Name.String_Value)
-               then
-                  Tmp :=
-                    new String'(F.Path_Name.Virtual_File.Display_Dir_Name);
-
-                  Append
-                    (Future_Dirs,
-                     GNATCOLL.VFS.Create
-                       (+(Local_Separate_Root_Dir.all
-                          & Dir_Sep
-                          & Tmp.all (Root_Length + 1 .. Tmp.all'Last))));
-
-                  Test.Skeleton.Source_Table.Set_Output_Dir
-                    (F.Path_Name.String_Value,
-                     Local_Separate_Root_Dir.all
-                     & Dir_Sep
-                     & Tmp.all (Root_Length + 1 .. Tmp.all'Last));
-               end if;
-            end loop;
-
-            <<Next>>
+                  for F of Files loop
+                     if Sources.Contains (F.Path_Name.Value)
+                       and then
+                         (F.Language /= GPR2.Ada_Language
+                          or else F.Unit.Kind = GPR2.S_Spec)
+                     then
+                        Set_Destination (F.Path_Name.Value, Base, Root);
+                     end if;
+                  end loop;
+               end;
+            end if;
          end loop;
-
-         if Non_Null_Intersection (Future_Dirs, All_Source_Locations) then
-            Cmd_Error_No_Help
-              ("invalid output directory, cannot mix up "
-               & "tests and sources");
-         end if;
-
-         if Non_Null_Intersection (Future_Dirs, Harness_Dir_Ar) then
-            Cmd_Error_No_Help
-              ("invalid output directory, cannot mix up "
-               & "tests and infrastructure");
-         end if;
-
       end if;
 
+      Check_Test_Dirs (Destinations);
    end Check_Separate_Root;
 
    ----------------
@@ -2454,7 +2536,7 @@ package body Test.Actions is
          end loop;
       end if;
 
-      if Non_Null_Intersection (Future_Dirs, All_Source_Locations) then
+      if Non_Null_Intersection (Future_Dirs.all, All_Source_Locations) then
          Cmd_Error_No_Help
            ("gnattest: invalid stub directory, cannot mix up "
             & "stubs and source files");

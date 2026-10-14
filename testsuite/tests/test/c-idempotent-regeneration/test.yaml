@@ -1,0 +1,5 @@
+description: Preserve user helpers and test bodies across regeneration.
+  Check byte-identical output for unchanged sources and preserve the old
+  body when a function disappears and returns.
+
+driver: python_script

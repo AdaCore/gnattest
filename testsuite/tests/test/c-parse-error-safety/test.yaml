@@ -1,0 +1,9 @@
+description:
+    Check that when a C source no longer parses (a missing include here),
+    skeleton generation for it is skipped with an error message and the
+    existing test file -- including the user-implemented test bodies -- is
+    left untouched, instead of being regenerated from an empty function
+    list (which would flag every test as stale and comment it out). Once
+    the source is fixed, regeneration resumes normally.
+
+driver: python_script
