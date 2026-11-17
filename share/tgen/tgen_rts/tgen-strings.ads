@@ -40,6 +40,12 @@ with Ada.Strings.Unbounded.Equal_Case_Insensitive;
 
 package TGen.Strings is
 
+   function Escape_String_Literal (S : String) return String;
+   --  Double quotes so S can be embedded in an Ada string literal
+
+   function To_Unit_Filename (Name : String) return String;
+   --  GNAT uses '~' for children of the single-letter predefined roots
+
    package String_Maps is new
      Ada.Containers.Ordered_Maps
        (Key_Type     => Ada.Strings.Unbounded.Unbounded_String,

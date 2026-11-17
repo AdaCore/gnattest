@@ -62,6 +62,13 @@ production build, pass `BUILD_MODE=prod`, e.g.:
 make BUILD_MODE=prod LIBRARY_TYPE=static
 ```
 
+Host TGen is built as a separate library in static, position-independent
+static, and shared variants. `make install-lib DESTDIR=local` installs its
+`tgen.gpr` project along with the GNATtest libraries. Clients that only use
+TGen can import `tgen.gpr` without linking the GNATtest tool code.
+The host library is named `tgen`, and the target runtime is named
+`tgen_rts`. To build only host TGen, run `make lib-tgen-static`.
+
 The TGen runtime project must then be built and installed so that generated
 drivers can link against it:
 

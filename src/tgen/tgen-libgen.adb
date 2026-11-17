@@ -38,7 +38,6 @@ with Libadalang.Common;
 
 with Templates_Parser;
 
-with Test.Common;
 with TGen.Dependency_Graph;   use TGen.Dependency_Graph;
 with TGen.Environment;
 with TGen.LAL_Utils;
@@ -52,7 +51,6 @@ with TGen.Types.Array_Types;  use TGen.Types.Array_Types;
 with TGen.Types.Constraints;  use TGen.Types.Constraints;
 with TGen.Types.Record_Types; use TGen.Types.Record_Types;
 with TGen.Types.Translation;  use TGen.Types.Translation;
-with Utils.String_Utilities;
 
 package body TGen.Libgen is
 
@@ -1781,7 +1779,7 @@ package body TGen.Libgen is
             Assocs.Insert
               (Assoc
                  ("SUBP_FQN",
-                  Utils.String_Utilities.Escape_String_Literal
+                  TGen.Strings.Escape_String_Literal
                     (Subp.FQN (No_Std => True))));
             Assocs.Insert (Assoc ("SUBP_UID", Fun_Typ.Subp_UID));
             if Fun_Typ.Ret_Typ /= null then
@@ -2299,7 +2297,6 @@ package body TGen.Libgen is
       Orig_Name  : Ada_Qualified_Name;
       Output_Dir : String)
    is
-      use Test.Common;
       use GNATCOLL.VFS;
 
       Ada_Orig_Name            : constant String := To_Ada (Orig_Name);
@@ -2311,7 +2308,7 @@ package body TGen.Libgen is
         Output_Dir
         & GNAT.OS_Lib.Directory_Separator
         & (+(GNATCOLL.VFS.Create
-               (+Unit_To_File_Name (Ada_Generic_Wrapper_Name))
+               (+TGen.Strings.To_Unit_Filename (Ada_Generic_Wrapper_Name))
                .Base_Name))
         & ".ads";
       F_Type                   : File_Type;

@@ -24,7 +24,6 @@
 with GNAT.OS_Lib; use GNAT.OS_Lib;
 
 with TGen.Libgen; use TGen.Libgen;
-with Utils.String_Utilities;
 
 with TGen.Strings; use TGen.Strings;
 with TGen.Templates;
@@ -328,8 +327,7 @@ package body TGen.Marshalling.JSON_Marshallers is
       Assocs.Insert
         (Assoc
            ("PROC_FQN",
-            Utils.String_Utilities.Escape_String_Literal
-              (FN_Typ.FQN (No_Std => True))));
+            TGen.Strings.Escape_String_Literal (FN_Typ.FQN (No_Std => True))));
       Assocs.Insert (Assoc ("PROC_UID", FN_Typ.Subp_UID));
       if FN_Typ.Ret_Typ /= null then
          Assocs.Insert
