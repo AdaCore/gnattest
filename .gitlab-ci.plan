@@ -10,6 +10,11 @@ def test_native(qualifier=cov_qualifier):
         anod_install("gnattest")
         anod_test("gnattest")
 
+def build_gnatfuzz():
+    # Use the non-instrumented package restored from the preceding build job
+    anod_install("gnattest")
+    anod_build("gnatfuzz")
+
 def test_gnatfuzz_tests(qualifier=cov_qualifier):
     with defaults(qualifier=qualifier):
         # Install the component already built in previous stage

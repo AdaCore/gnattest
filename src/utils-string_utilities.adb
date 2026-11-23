@@ -29,6 +29,8 @@ with Ada.Strings.Unbounded;
 with Ada.Strings.Wide_Unbounded;
 with Ada.Text_IO;
 with Ada.Wide_Text_IO;
+
+with TGen.Strings;
 use Ada;
 
 package body Utils.String_Utilities is
@@ -203,20 +205,8 @@ package body Utils.String_Utilities is
    -- Escape_String_Literal --
    ---------------------------
 
-   function Escape_String_Literal (S : String) return String is
-      use Ada.Strings.Unbounded;
-      Result : Unbounded_String;
-
-   begin
-      for C of S loop
-         Append (Result, C);
-         if C = '"' then
-            Append (Result, C);
-         end if;
-      end loop;
-
-      return To_String (Result);
-   end Escape_String_Literal;
+   function Escape_String_Literal (S : String) return String
+   renames TGen.Strings.Escape_String_Literal;
 
    ----------------
    -- Has_Prefix --

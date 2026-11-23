@@ -2,6 +2,7 @@ with "../config.gpr";
 with "gpr2.gpr";
 with "libadalang.gpr";
 with "templates_parser.gpr";
+with "tgen.gpr";
 
 library project GNATtest is
 
@@ -11,33 +12,17 @@ library project GNATtest is
    type Library_Type_Type is ("static", "static-pic", "relocatable");
    Library_Type : Library_Type_Type := external ("LIBRARY_TYPE", "static");
 
-   for Source_Dirs use
-     (".", "tgen", "../share/tgen/tgen_rts",
-      "../share/tgen/templates",
-      "../share/tgen/templates/marshalling_templates",
-      "../share/tgen/templates/json_templates",
-      "../share/tgen/templates/type_representation_templates");
+   for Source_Dirs use (".");
 
    for Object_Dir use "../obj/" & Library_Type;
    for Library_Kind use Library_Type;
    for Library_Dir use "../lib/" & Library_Type;
    for Library_Name use "gnattest";
 
-   for Languages use ("Ada", "Templates");
+   for Languages use ("Ada");
 
    package Compiler renames Config.Compiler;
 
-   package Naming is
-      for Implementation_Suffix ("Templates") use ".tmplt";
-   end Naming;
-
-   --  tgen-environment-embedded.adb is an alternate body of TGen.Environment
-   --  used only when building tgen_rts for a non-native runtime (selected via a
-   --  Naming clause in tgen_rts.gpr). The tool itself is native and uses the
-   --  default body tgen-environment.adb, so exclude the alternate here.
-   for Excluded_Source_Files use
-     ("test-main.adb",
-      "tgen-environment-embedded.adb",
-      "tgen-runtime_properties_embedded.ads");
+   for Excluded_Source_Files use ("test-main.adb");
 
 end GNATtest;

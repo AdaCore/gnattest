@@ -8,6 +8,7 @@ PROCESSORS ?= 0
 BUILD_ROOT ?=
 
 ALL_LIBRARY_TYPES = static static-pic relocatable
+ALL_TGEN_LIBRARY_TYPES = static static-pic relocatable
 ALL_BUILD_MODES = dev prod
 
 # When building the instrumented version, only make the static.
@@ -16,12 +17,20 @@ LIBRARY_TYPE ?= static
 else
 LIBRARY_TYPE ?= static static-pic relocatable
 endif
+ifdef INSTRUMENTED
+TGEN_LIBRARY_TYPES ?= static
+else
+TGEN_LIBRARY_TYPES ?= $(ALL_TGEN_LIBRARY_TYPES)
+endif
 
 INSTR_TARGETS = $(foreach libtype,$(LIBRARY_TYPE),instrument-$(libtype))
 LIB_TARGETS = $(foreach libtype,$(LIBRARY_TYPE),lib-$(libtype))
 INSTALL_LIB_TARGETS = $(foreach libtype,$(LIBRARY_TYPE),install-lib-$(libtype))
+TGEN_LIB_TARGETS = $(addprefix lib-tgen-,$(TGEN_LIBRARY_TYPES))
+INSTALL_TGEN_LIB_TARGETS = $(addprefix install-lib-tgen-,$(TGEN_LIBRARY_TYPES))
 
 LIB_PROJECT = src/gnattest.gpr
+TGEN_LIB_PROJECT = src/tgen.gpr
 TGEN_RTS_PROJECTS = \
 	share/tgen/tgen_rts/tgen_rts.gpr \
 	share/tgen/tgen_rts/tgen_marshalling_rts.gpr
@@ -97,7 +106,7 @@ else
 endif
 
 .PHONY: $(LIB_TARGETS)
-$(LIB_TARGETS): lib-%: instrument-%
+$(LIB_TARGETS): lib-%: instrument-% lib-tgen-%
 	@echo "====================================="
 	@echo "============= $@ ============="
 	@echo "====================================="
@@ -112,7 +121,17 @@ $(LIB_TARGETS): lib-%: instrument-%
 		-P $(LIB_PROJECT)
 
 .PHONY: lib
-lib: $(LIB_TARGETS)
+lib: $(LIB_TARGETS) $(TGEN_LIB_TARGETS)
+
+.PHONY: $(TGEN_LIB_TARGETS)
+$(TGEN_LIB_TARGETS): lib-tgen-%: instrument-static
+	gprbuild \
+		-j$(PROCESSORS) \
+		$(GPR_ARGS) \
+		-XLIBRARY_TYPE=$* \
+		-XGNATTEST_BUILD_MODE=$(GNATTEST_BUILD_MODE) \
+		-XTGEN_RTS_BUILD_MODE=$(TGEN_RTS_BUILD_MODE) \
+		-P $(TGEN_LIB_PROJECT)
 
 .PHONY: bin
 bin: instrument-static
@@ -209,6 +228,14 @@ clean:
 			done ; \
 		done ; \
 	done
+	for build_mode in $(ALL_BUILD_MODES) ; do \
+		for library_type in $(ALL_TGEN_LIBRARY_TYPES) ; do \
+			gprclean $(RELOCATE_BUILD) \
+				-XLIBRARY_TYPE=$$library_type \
+				-XGNATTEST_BUILD_MODE=$$build_mode \
+				-q -P $(TGEN_LIB_PROJECT) ; \
+		done ; \
+	done
 	$(RM) $(find . -name '*.sid')
 
 .PHONY: $(INSTALL_LIB_TARGETS)
@@ -229,7 +256,20 @@ $(INSTALL_LIB_TARGETS):
 		-P $(LIB_PROJECT) -p -f
 
 .PHONY: install-lib
-install-lib: $(INSTALL_LIB_TARGETS)
+install-lib: $(INSTALL_TGEN_LIB_TARGETS) $(INSTALL_LIB_TARGETS)
+
+.PHONY: $(INSTALL_TGEN_LIB_TARGETS)
+$(INSTALL_TGEN_LIB_TARGETS): install-lib-tgen-%:
+	gprinstall \
+		$(GPR_ARGS) \
+		-XLIBRARY_TYPE=$* \
+		-XGNATTEST_BUILD_MODE=$(GNATTEST_BUILD_MODE) \
+		-XTGEN_RTS_BUILD_MODE=$(TGEN_RTS_BUILD_MODE) \
+		--prefix="$(DESTDIR)" \
+		--sources-subdir=include/tgen \
+		--build-name=$* \
+		--build-var=LIBRARY_TYPE \
+		-P $(TGEN_LIB_PROJECT) -p -f
 
 .PHONY: install-bin-strip
 install-bin-strip:

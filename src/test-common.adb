@@ -38,6 +38,7 @@ with GNAT.SHA1;
 with GNAT.Traceback.Symbolic;
 
 with Test.Mapping;
+with TGen.Strings;
 with Utils.Command_Lines; use Utils.Command_Lines;
 with Utils.Tool_Names;
 with Utils.String_Utilities;
@@ -961,25 +962,8 @@ package body Test.Common is
    -- Unit_To_File_Name --
    -----------------------
 
-   function Unit_To_File_Name (Old : String) return String is
-      T : String_Access;
-   begin
-      T := new String'(Old);
-      for J in T.all'First .. T.all'Last loop
-         if T.all (J) = '.' then
-            if J = T.all'First + 1
-              and then
-                T.all (J - 1) in 'a' | 's' | 'i' | 'g' | 'A' | 'S' | 'I' | 'G'
-            then
-               T.all (J) := '~';
-            else
-               T.all (J) := '-';
-            end if;
-         end if;
-      end loop;
-
-      return To_Lower (T.all);
-   end Unit_To_File_Name;
+   function Unit_To_File_Name (Old : String) return String
+   renames TGen.Strings.To_Unit_Filename;
 
    -----------
    -- S_Put --

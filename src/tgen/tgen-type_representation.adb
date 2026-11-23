@@ -23,8 +23,6 @@
 
 with GNAT.OS_Lib;
 
-with Utils.String_Utilities;
-
 pragma Warnings (Off);
 with TGen.Big_Int;
 with TGen.Big_Reals;
@@ -43,7 +41,7 @@ pragma Warnings (On);
 package body TGen.Type_Representation is
 
    function Esc (Str : String) return String
-   renames Utils.String_Utilities.Escape_String_Literal;
+   renames TGen.Strings.Escape_String_Literal;
 
    procedure Collect_Info_For_Constraint
      (Ty_Prefix                : String;

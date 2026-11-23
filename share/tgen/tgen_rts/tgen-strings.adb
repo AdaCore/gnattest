@@ -25,6 +25,44 @@ with Ada.Characters.Handling;
 
 package body TGen.Strings is
 
+   ---------------------------
+   -- Escape_String_Literal --
+   ---------------------------
+
+   function Escape_String_Literal (S : String) return String is
+      Result : Unbounded_String;
+   begin
+      for C of S loop
+         Append (Result, C);
+         if C = '"' then
+            Append (Result, C);
+         end if;
+      end loop;
+      return To_String (Result);
+   end Escape_String_Literal;
+
+   ----------------------
+   -- To_Unit_Filename --
+   ----------------------
+
+   function To_Unit_Filename (Name : String) return String is
+      Result : String := Name;
+   begin
+      for J in Result'Range loop
+         if Result (J) = '.' then
+            if J = Result'First + 1
+              and then
+                Result (J - 1) in 'a' | 's' | 'i' | 'g' | 'A' | 'S' | 'I' | 'G'
+            then
+               Result (J) := '~';
+            else
+               Result (J) := '-';
+            end if;
+         end if;
+      end loop;
+      return Ada.Characters.Handling.To_Lower (Result);
+   end To_Unit_Filename;
+
    -----------
    -- Index --
    -----------

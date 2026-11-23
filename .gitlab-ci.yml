@@ -93,12 +93,37 @@ include:
       stage: test
       anod-args: build gnattest $ANOD_BUILD_DATE_ARG
       anod-latest: false
+      save-component: true
       linux: true
       cpus: 8
       disk: 80
       windows: true
       windows-cpus: 2
       windows-mem: 8
+
+
+  # GNATfuzz needs the non-instrumented package for all TGen library variants
+  - component: $CI_SERVER_FQDN/eng/gitlab-templates/build@~latest
+    inputs:
+      stage: optional
+      job-name: build-gnatfuzz
+      needs: ["build:linux"]
+      generic-anod-ci-args: --add-dep eng/das/fuzz/gnatfuzz
+      anod-args: run build_gnatfuzz $ANOD_BUILD_DATE_ARG
+      anod-latest: false
+      save-anod-logs: true
+      cpus: 8
+      disk: 80
+      rules:
+        - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+          changes:
+            paths:
+              - src/tgen/**/*
+              - share/tgen/**/*
+              - src/tgen.gpr
+            compare_to: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME
+          when: manual
+          allow_failure: true
 
 
   - component: $CI_SERVER_FQDN/eng/gitlab-templates/test@~latest
