@@ -160,6 +160,10 @@ package body TGen.Random is
    function More (Self : in out Many_Type) return Boolean is
       Should_Continue : Boolean;
    begin
+      if Self.Count >= Self.Max_Size then
+         return False;
+      end if;
+
       if Self.Min_Size = Self.Max_Size then
          Self.Count := Self.Count + 1;
          return Self.Count < Self.Min_Size;
@@ -168,10 +172,6 @@ package body TGen.Random is
       if Self.Count < Self.Min_Size then
          Self.Count := Self.Count + 1;
          return True;
-      end if;
-
-      if Self.Count >= Self.Max_Size then
-         return False;
       end if;
 
       Should_Continue := Biased_Coin (Self.Stopping_Value);
