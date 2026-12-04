@@ -1,0 +1,5 @@
+description: Generate and run a test with arrays constrained to the null
+  ranges 1 .. 0 and 1 .. -1.
+driver: gnattest_tgen
+suppress_test_dump: true
+extra_gnattest_args: ["--gen-test-num=1", "--skeleton-default=pass"]

@@ -120,37 +120,48 @@ package body TGen.Types.Array_Types is
       return To_String (Res);
    end Image;
 
+   function Dimension_Length
+     (Low_Bound, High_Bound : Big_Integer) return Big_Integer
+   is (Max (Big_Zero, High_Bound - Low_Bound + Big_One));
+
    ----------
    -- Size --
    ----------
 
    function Size (Self : Constrained_Array_Typ) return Big_Integer is
-      Total_Size : Big_Integer := To_Big_Integer (1);
+      Total_Size : Big_Integer := Big_One;
    begin
       for I in 1 .. Self.Num_Dims loop
-         if not Self.Index_Constraints (I).Present then
-            if As_Discrete_Typ (Self.Index_Types (I)).Is_Static then
+         declare
+            Index_Cst : Index_Constraint renames
+              Self.Index_Constraints (I).all;
+         begin
+            if not Index_Cst.Present then
+               declare
+                  Index_Type : constant Discrete_Typ'Class :=
+                    As_Discrete_Typ (Self.Index_Types (I));
+               begin
+                  if not Index_Type.Is_Static then
+                     return -Big_One;
+                  end if;
+
+                  Total_Size :=
+                    @
+                    * Dimension_Length
+                        (Index_Type.Low_Bound, Index_Type.High_Bound);
+               end;
+            elsif Index_Cst.Discrete_Range.Low_Bound.Kind = Static
+              and then Index_Cst.Discrete_Range.High_Bound.Kind = Static
+            then
                Total_Size :=
-                 Total_Size
-                 * (As_Discrete_Typ (Self.Index_Types (I)).High_Bound
-                    - As_Discrete_Typ (Self.Index_Types (I)).Low_Bound
-                    + To_Big_Integer (1));
+                 @
+                 * Dimension_Length
+                     (Index_Cst.Discrete_Range.Low_Bound.Int_Val,
+                      Index_Cst.Discrete_Range.High_Bound.Int_Val);
             else
-               Total_Size := To_Big_Integer (-1);
+               return -Big_One;
             end if;
-         elsif Self.Index_Constraints (I).Discrete_Range.High_Bound.Kind
-           = Static
-           and then
-             Self.Index_Constraints (I).Discrete_Range.Low_Bound.Kind = Static
-         then
-            Total_Size :=
-              Total_Size
-              * (Self.Index_Constraints (I).Discrete_Range.High_Bound.Int_Val
-                 - Self.Index_Constraints (I).Discrete_Range.Low_Bound.Int_Val
-                 + To_Big_Integer (1));
-         else
-            Total_Size := To_Big_Integer (-1);
-         end if;
+         end;
       end loop;
       return Total_Size;
    end Size;
@@ -354,13 +365,6 @@ package body TGen.Types.Array_Types is
 
    end Array_Generation_Package;
 
-   function Length
-     (I_Constraint : TGen.Types.Constraints.Index_Constraint;
-      I_Type       : Typ_Access;
-      Disc_Context : Disc_Value_Map) return Big_Integer
-   with Unreferenced;
-   --  Returns the length of the array from its Index_Constraint
-
    type Index_Value is record
       Low_Bound, High_Bound : Big_Integer;
    end record;
@@ -403,38 +407,6 @@ package body TGen.Types.Array_Types is
    --  the caller if the type for which a value is being generated is
    --  unconstrained. The values in the returned array will be already encoded.
 
-   ------------
-   -- Length --
-   ------------
-
-   function Length
-     (I_Constraint : TGen.Types.Constraints.Index_Constraint;
-      I_Type       : Typ_Access;
-      Disc_Context : Disc_Value_Map) return Big_Integer
-
-   is
-      function Constraint_Value
-        (Constraint : Discrete_Constraint_Value) return Big_Integer
-      is (case Constraint.Kind is
-            when Static       => Constraint.Int_Val,
-            when Discriminant =>
-              Disc_Context.Element (Constraint.Disc_Name).Get,
-            when others       =>
-              raise Program_Error
-                with "Dynamic constraint unsupported for static generation");
-
-      LB, HB : Big_Integer;
-   begin
-      if I_Constraint.Present then
-         HB := Constraint_Value (I_Constraint.Discrete_Range.High_Bound);
-         LB := Constraint_Value (I_Constraint.Discrete_Range.Low_Bound);
-      else
-         LB := As_Discrete_Typ (I_Type).Low_Bound;
-         HB := As_Discrete_Typ (I_Type).High_Bound;
-      end if;
-      return HB - LB + 1;
-   end Length;
-
    ----------------------------
    -- Generate_Static_Common --
    ----------------------------
@@ -474,6 +446,8 @@ package body TGen.Types.Array_Types is
 
       Index_Values : Index_Values_Array (1 .. Self.Num_Dims);
       --  Generated index values
+
+      Dimension_Lengths : array (1 .. Self.Num_Dims) of Big_Integer;
 
       Strat : Generic_Array_Strategy_Type (Self.Num_Dims);
       --  Strategy to generate element. This is simply a wrapper around
@@ -522,12 +496,11 @@ package body TGen.Types.Array_Types is
       declare
          Sizes_JSON : JSON_Array;
       begin
-         for Index_Value of Index_Values loop
-            Append
-              (Sizes_JSON,
-               Create
-                 (To_String
-                    (Index_Value.High_Bound - Index_Value.Low_Bound + 1)));
+         for I in Index_Values'Range loop
+            Dimension_Lengths (I) :=
+              Dimension_Length
+                (Index_Values (I).Low_Bound, Index_Values (I).High_Bound);
+            Append (Sizes_JSON, Create (To_String (Dimension_Lengths (I))));
          end loop;
          Set_Field (Result, "sizes", Sizes_JSON);
       end;
@@ -549,19 +522,22 @@ package body TGen.Types.Array_Types is
          end;
       end if;
 
-      --  Now that we have generated both index values, let's compute the
-      --  sizes.
+      --  A null dimension makes the whole array empty. Check before
+      --  converting other lengths to Natural, since they may be large.
 
-      Sizes :=
-        [for I in 1 .. Self.Num_Dims =>
-           (Min_Size =>
-              Nat_Conversions.From_Big_Integer
-                (Index_Values (I).High_Bound - Index_Values (I).Low_Bound + 1),
-            Max_Size =>
-              Nat_Conversions.From_Big_Integer
-                (Index_Values (I).High_Bound
-                 - Index_Values (I).Low_Bound
-                 + 1))];
+      if (for some Len of Dimension_Lengths => Len = Big_Zero) then
+         Set_Field (Result, "array", Empty_Array);
+         return Result;
+      end if;
+
+      for I in Sizes'Range loop
+         declare
+            Len : constant Natural :=
+              Nat_Conversions.From_Big_Integer (Dimension_Lengths (I));
+         begin
+            Sizes (I) := (Min_Size => Len, Max_Size => Len);
+         end;
+      end loop;
 
       Strat := Generic_Array_Strategy (Sizes);
 
@@ -893,20 +869,26 @@ package body TGen.Types.Array_Types is
       Disc_Values : Disc_Value_Map) return JSON_Value
    is
       Res        : constant JSON_Value := Create_Object;
-      Big_1      : constant Big_Integer := Big_Int.To_Big_Integer (1);
-      Total_Size : Big_Integer := Big_1;
+      Total_Size : Big_Integer := Big_One;
+      Sizes_JSON : JSON_Array;
       Values     : JSON_Array;
       Idx        : Positive := 1;
       --  Idx points to the next item we need to copy in case we have no more
       --  values to generate.
 
    begin
-      --  Start by computing the actual dimensions of the flattened array
+      --  Compute and encode the dimension lengths of the flattened array.
 
       for Bound of Bounds loop
-         Total_Size :=
-           Total_Size * (Bound.High_Bound - Bound.Low_Bound + Big_1);
+         declare
+            Len : constant Big_Integer :=
+              Dimension_Length (Bound.Low_Bound, Bound.High_Bound);
+         begin
+            Total_Size := @ * Len;
+            Append (Sizes_JSON, Create (To_String (Len)));
+         end;
       end loop;
+      Set_Field (Res, "sizes", Sizes_JSON);
 
       --  Then generate as many values as required. As in the random
       --  generation, pre-encode the values as they can't be used as a
@@ -925,21 +907,6 @@ package body TGen.Types.Array_Types is
             Idx := Idx + 1;
          end if;
       end loop;
-
-      --  Encode the sizes as well
-
-      declare
-         Sizes_JSON : JSON_Array;
-      begin
-         for Index_Value of Bounds loop
-            Append
-              (Sizes_JSON,
-               Create
-                 (To_String
-                    (Index_Value.High_Bound - Index_Value.Low_Bound + 1)));
-         end loop;
-         Set_Field (Res, "sizes", Sizes_JSON);
-      end;
 
       Res.Set_Field ("array", Values);
       return Res;
