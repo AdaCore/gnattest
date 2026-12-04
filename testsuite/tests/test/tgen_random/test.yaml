@@ -1,0 +1,5 @@
+description: |
+  Check random draws over the supported unsigned bit widths and verify the
+  probabilities produced by Biased_Coin.
+
+driver: shell_script

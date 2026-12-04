@@ -1,0 +1,11 @@
+with "../../../config.gpr";
+with "gnattest.gpr";
+
+project TGen_Random is
+   for Source_Dirs use (".");
+   for Object_Dir use "obj";
+   for Exec_Dir use "../../../bin/";
+   for Main use ("tgen_random.adb");
+
+   package Compiler renames Config.Compiler;
+end TGen_Random;

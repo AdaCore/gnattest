@@ -54,14 +54,18 @@ package body TGen.Random is
    function Draw_Bits (N : Positive) return Unsigned_128 is
       function Rand is new
         System.Random_Numbers.Random_Discrete (Unsigned_128);
+      Max : constant Unsigned_128 :=
+        (if N = Unsigned_128'Size then Unsigned_128'Last else 2 ** N - 1);
    begin
-      return Rand (Generator_Instance, Min => 0, Max => 2 ** N);
+      return Rand (Generator_Instance, Min => 0, Max => Max);
    end Draw_Bits;
 
    function Draw_Bits (N : Positive) return Unsigned_64 is
       function Rand is new System.Random_Numbers.Random_Discrete (Unsigned_64);
+      Max : constant Unsigned_64 :=
+        (if N = Unsigned_64'Size then Unsigned_64'Last else 2 ** N - 1);
    begin
-      return Rand (Generator_Instance, Min => 0, Max => 2 ** N);
+      return Rand (Generator_Instance, Min => 0, Max => Max);
    end Draw_Bits;
 
    package Value_Functions is new
