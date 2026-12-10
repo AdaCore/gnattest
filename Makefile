@@ -40,6 +40,7 @@ BIN_PROJECT = src/build.gpr
 TESTSUITE_PROJECTS ?= \
 	testsuite/ada_drivers/gen_marshalling_lib/tgen_marshalling.gpr \
 	testsuite/ada_drivers/tgen_dump_proc_name/tgen_dump_proc_name.gpr \
+	testsuite/ada_drivers/tgen_random/tgen_random.gpr \
 	testsuite/ada_drivers/light_marshalling_lib/light_marshalling_lib.gpr
 
 ALL_PROJECTS = \
