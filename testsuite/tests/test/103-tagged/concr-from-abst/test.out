@@ -1,0 +1,16 @@
+gnattest: Error while processing <SubpDecl ["P1"] tagged_cases.ads:13:4-13:38>:
+tagged_cases.p1.V: tagged_cases.abstract_child is not supported (Abstract types and their derived types are not supported)
+
+gnattest: Error while processing <SubpDecl ["P2"] tagged_cases.ads:19:4-19:43>:
+tagged_cases.p2.V: tagged_cases.concrete_grandchild is not supported (Abstract types and their derived types are not supported)
+
+tagged_cases.ads:7:4: info: corresponding test PASSED
+tagged_cases.ads:7:4: info: corresponding test PASSED
+tagged_cases.ads:7:4: info: corresponding test PASSED
+tagged_cases.ads:7:4: info: corresponding test PASSED
+tagged_cases.ads:7:4: info: corresponding test PASSED
+tagged_cases.ads:19:4: error: corresponding test FAILED: Test not implemented. (tagged_cases-concrete_grandchild_test_data-concrete_grandchild_tests.adb:45)
+tagged_cases.ads:13:4: inherited at tagged_cases.ads:15:4: error: corresponding test FAILED: Test not implemented. (tagged_cases-abstract_child_test_data-abstract_child_tests.adb:45)
+tagged_cases.ads:7:4: inherited at tagged_cases.ads:15:4: error: corresponding test FAILED: Test not implemented. (tagged_cases-concrete_root_test_data-concrete_root_tests.adb:45)
+tagged_cases.ads:7:4: error: corresponding test FAILED: Test not implemented. (tagged_cases-concrete_root_test_data-concrete_root_tests.adb:45)
+9 tests run: 5 passed; 4 failed; 0 crashed.
