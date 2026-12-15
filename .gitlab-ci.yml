@@ -150,47 +150,74 @@ include:
             compare_to: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME
 
 
-.common_test_before_script: &test_before_script
-  before_script:
-    - mkdir $CI_PROJECT_DIR/coverage
-
-.common_test_after_script: &test_after_script
+.test_coverage: &test_coverage
   after_script:
-    - cat /tmp/ci_env.sh
     - . /tmp/ci_env.sh
-    - find $ANOD_DEFAULT_SANDBOX_DIR -name "cobertura.xml" -exec mv {} $CI_PROJECT_DIR/coverage/cobertura.xml \;
-
-.common_artifacts_bits: &artifacts
+    - mkdir -p "coverage/$CI_JOB_NAME_SLUG"
+    - >-
+      cp "$ANOD_DEFAULT_SANDBOX_DIR"/*/gnattest*/test/coverage/{report.ckpt,cobertura.xml}
+      "coverage/$CI_JOB_NAME_SLUG/"
   artifacts:
+    when: always
     paths:
       - xunit-*.xml
-      - coverage/cobertura.xml
-
+      - coverage/
     reports:
       junit: xunit-*.xml
+
+gnattest:linux:
+  <<: *test_coverage
+
+gnattest-gnatfuzz:linux:
+  <<: *test_coverage
+
+gnattest-cross-light:linux:
+  <<: *test_coverage
+
+gnattest-cross-embedded:linux:
+  <<: *test_coverage
+
+coverage:
+  stage: check
+  services:
+    - image:pe-base
+  rules:
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+      when: always
+  needs:
+    - gnattest:linux
+    - gnattest-cross-light:linux
+    - gnattest-cross-embedded:linux
+    - job: gnattest-gnatfuzz:linux
+      optional: true
+  script:
+    - generic_anod_ci
+    - . /tmp/ci_env.sh
+    - anod install gnatcov $ANOD_BUILD_DATE_ARG
+    - eval "$(anod printenv gnatcov)"
+    - |
+      for job in gnattest-linux gnattest-cross-light-linux gnattest-cross-embedded-linux; do
+        if [ ! -s "coverage/$job/report.ckpt" ]; then
+          echo "Missing checkpoint for $job" >&2
+          exit 1
+        fi
+      done
+    - printf '%s\n' coverage/*/report.ckpt > checkpoints.txt
+    - >-
+      find "$CI_PROJECT_DIR"/{src,share/tgen/tgen_rts,testsuite/ada_drivers}
+      -type d > source_dirs.txt
+    - >-
+      gnatcov coverage --level=stmt --annotate=cobertura
+      --checkpoint=@checkpoints.txt
+      --source-root="$CI_PROJECT_DIR" --source-search=@source_dirs.txt
+      --output-dir=coverage
+  artifacts:
+    paths:
+      - coverage/cobertura.xml
+    reports:
       coverage_report:
         coverage_format: cobertura
         path: coverage/cobertura.xml
-
-gnattest:linux:
-  <<: *test_before_script
-  <<: *test_after_script
-  <<: *artifacts
-
-gnattest-gnatfuzz:linux:
-  <<: *test_before_script
-  <<: *test_after_script
-  <<: *artifacts
-
-gnattest-cross-light:linux:
-  <<: *test_before_script
-  <<: *test_after_script
-  <<: *artifacts
-
-gnattest-cross-embedded:linux:
-  <<: *test_before_script
-  <<: *test_after_script
-  <<: *artifacts
 
 # Gather artifacts from the doc build job
 doc:linux:
