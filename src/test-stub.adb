@@ -130,33 +130,16 @@ package body Test.Stub is
            (Base_Name (Pack.Unit.Get_Filename), Excluded, Error_Out => False);
       end Report_And_Exclude;
 
-      use Ada.Containers;
    begin
       Spec_Rewritten := False;
 
       Gather_Data (Pack, Data);
       Gather_Markered_Data (Body_File_Name, Markered_Data);
 
-      --  If Theoritical_Body is True and data gathering didn't
-      --  find anything to stub, do not create the file.
-      --
-      --  If the element tree in Data only contains the package declaration
-      --  and nothing underneath, it means there's nothing to stub.
-
       if Theoritical_Body
         and then
-          (Data.Elem_Tree.Is_Empty -- Shouldn't happen ? but for soundness
-           or else
-             --  only one child ...
-             (Data.Elem_Tree.Root.Child_Count = 1
-              --  ... which is not empty ...
-              and then Data.Elem_Tree.Root.First_Child.Has_Element
-              --  ... and is a package decl ...
-              and then
-                Data.Elem_Tree.Root.First_Child.Element.Spec.Kind
-                = Ada_Package_Decl
-              --  ... and has no child itself
-              and then Data.Elem_Tree.Root.First_Child.Is_Leaf))
+          (Data.Elem_Tree.Is_Empty
+           or else Data.Elem_Tree.Root.First_Child.Is_Leaf)
       then
          return False;
       end if;
