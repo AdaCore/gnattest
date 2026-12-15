@@ -359,6 +359,17 @@ package body Test.Stub is
                State_Cur := Cur;
                Process_Nodes (Element);
                State_Cur := Parent (State_Cur);
+
+               --  If nothing in a nested package needs stubbing, the package
+               --  itself must not trigger a body for its parent.
+
+               if Element.Kind in Ada_Package_Decl | Ada_Generic_Package_Decl
+                 and then not Is_Root (State_Cur)
+                 and then Is_Leaf (Cur)
+               then
+                  Data.Elem_Tree.Delete_Leaf (Cur);
+                  Free (Elem_Node.Spec_Name);
+               end if;
             end if;
 
          end if;
