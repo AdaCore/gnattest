@@ -1,14 +1,15 @@
 GNATtest
 ========
 
-`gnattest` generates unit-test skeletons and a complete test-driver
-infrastructure for Ada code, based on [Libadalang](https://github.com/AdaCore/libadalang/).
-Given a GNAT project, it produces:
+`gnattest` generates unit-test skeletons for Ada and C code. It analyses Ada with
+[Libadalang](https://github.com/AdaCore/libadalang/) and C with
+[libclang](https://clang.llvm.org/docs/LibClang.html). Given a GNAT project, it
+produces:
 
 * AUnit-based test skeletons, one per subprogram declared in the project's
   visible specs;
-* a test harness (drivers, suites, aggregator) that builds and runs those
-  tests and reports results;
+* an Ada test harness that runs the AUnit tests and reports their results;
+* Unity test skeletons for C functions;
 * optional stub-based and TGen-based (automatically generated test inputs)
   testing infrastructure.
 
@@ -27,7 +28,9 @@ following libraries available on your `GPR_PROJECT_PATH`:
 * [Libadalang](https://github.com/AdaCore/libadalang/) (`libadalang.gpr`);
 * GPR2 (`gpr2.gpr`);
 * Templates Parser (`templates_parser.gpr`);
-* XML/Ada.
+* XML/Ada;
+* the Ada bindings of libclang (`libclang.gpr`), used to generate the tests of
+  C sources.
 
 Building against this repository's `main` branch requires the matching
 stable releases of Libadalang and Langkit.
@@ -81,6 +84,13 @@ After installation, the `gnattest` executable lives in `local/bin/`. Run
 `local/bin/gnattest setup` to build and install the test libraries for your
 toolchain; `--lang` restricts it to some of Ada, C and C++ (see
 `gnattest setup --help`).
+
+
+C test generation
+-----------------
+
+GNATtest generates Unity skeletons for external function definitions visible
+in the project's C configuration. A parse error leaves existing tests untouched.
 
 
 Testing

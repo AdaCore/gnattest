@@ -1,0 +1,3 @@
+gnattest (c): unsupported C source extension for preprocessed.i; skipping.
+gnattest (cpp): C++ source widget.cpp not yet supported; skipping.
+test_calc.c

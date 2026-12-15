@@ -417,6 +417,47 @@ package Test.Common is
 
    Omit_Sloc : Boolean := False;
 
+   Has_C_Tests : Boolean := False;
+   --  Flipped True by Test.Actions.Init when at least one C source unit was
+   --  found and dispatched to Test.Skeleton.C.Process_Source. Gates the
+   --  generation of the C test driver.
+
+   package String_Lists is new
+     Ada.Containers.Indefinite_Doubly_Linked_Lists (String);
+
+   C_Processed_Stems : String_Set.Set;
+   --  Unit identity of every C source unit of the project tree, processed
+   --  this run or not, and whether gnattest owns its test file, refused a
+   --  hand-written one, or hit a parse error. A test_<stem>.c whose stem is
+   --  absent here has no source left, so it is stale.
+
+   C_Out_Dirs : String_Lists.List;
+   --  Absolute paths of the directories where Process_Source emitted
+   --  test_<stem>.c files. They are the Source_Dirs of the C test driver,
+   --  which runs every test found in them.
+
+   package Dest_Maps is new
+     Ada.Containers.Indefinite_Ordered_Maps (String, String);
+
+   C_Test_Files : Dest_Maps.Map;
+   --  Base name of every C source unit seen this run, keyed by the path of
+   --  its test file. The units whose test file exists are the ones the C
+   --  test driver tests, so they are its units of interest for coverage.
+
+   function Direct_Test_Dir (Owning_Obj_Dir : String) return String;
+   --  Output dir for --tests-dir mode: Test_Dir_Name verbatim if absolute,
+   --  else resolved under the owning project's object directory.
+
+   function Subdir_Test_Dir (Source_Full_Name : String) return String;
+   --  Output dir for --subdirs mode: the subdirectory next to the source
+
+   function Root_Dest
+     (Dest_Base : String; Source_Dir : String; Base_Len : Natural)
+      return String;
+   --  Output dir for --tests-root mode: Source_Dir (the directory of a
+   --  source, trailing separator included) with its Base_Len-long common-root
+   --  prefix stripped and re-rooted under Dest_Base.
+
    Harness_Dir_Str : GNAT.OS_Lib.String_Access :=
      new String'("gnattest" & GNAT.OS_Lib.Directory_Separator & "harness");
 
@@ -438,7 +479,7 @@ package Test.Common is
 
    Tmp_Test_Prj : GNAT.OS_Lib.String_Access := null;
 
-   type Reporters is (Gnattest, Xml, Junit, Text, Xml_Deprecated);
+   type Reporters is (Gnattest, Xml, Junit, Text, Xml_Deprecated, Json);
 
    subtype Xml_Reporters is Reporters range Xml .. Junit;
 
@@ -648,6 +689,10 @@ package Test.Common is
 
    Test_Filtering : Boolean := True;
    --  Generate test filtering in the test driver
+
+   Driver_Forward_Args : GNAT.OS_Lib.Argument_List_Access := null;
+   --  In aggregate mode, the pass-through arguments (e.g. --filter,
+   --  --exit-status) the aggregator forwards to each spawned test driver.
 
    Instrument : Boolean := False;
    --  Whether we should instrument sources

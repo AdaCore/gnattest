@@ -1,6 +1,7 @@
 with "../config.gpr";
 with "gpr2.gpr";
 with "libadalang.gpr";
+with "libclang.gpr";
 with "templates_parser.gpr";
 with "tgen.gpr";
 

@@ -1,0 +1,4 @@
+#include "gnattest_unity.h"
+#include "calc.h"
+// source: calc.c:5
+// signature: int add(int, int)

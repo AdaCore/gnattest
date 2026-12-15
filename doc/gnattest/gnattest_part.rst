@@ -12,8 +12,11 @@ GNATtest User's Guide
 
 ``gnattest`` tool is a utility that creates unit-test skeletons
 as well as a test driver infrastructure (harness). ``gnattest`` creates
-a skeleton for each visible subprogram in the packages under consideration when
-they do not exist already.
+a skeleton for each visible subprogram (Ada) or function (C) in the units
+under consideration when they do not exist already.
+
+``gnattest`` processes both Ada and C sources. Ada skeletons and harnesses use
+the AUnit framework. C skeletons use Unity.
 
 ``gnattest`` is a project-aware tool. A project file is mandatory for test
 driver generation.
@@ -34,16 +37,20 @@ run.
 
 In order to process source files from a project, ``gnattest`` has to
 semantically analyze the sources. Therefore, test skeletons can only be
-generated for legal Ada units. If a unit is dependent on other units,
+generated for legal units. If a unit is dependent on other units,
 those units should be among the source files of the project or of other projects
 imported by this one. Note that it is no longer necessary to specify the Ada
 language version; ``gnattest`` can process Ada source code written in any
 version from Ada 83 onward without specifying any language version switch.
 
-Generated skeletons and harnesses are based on the AUnit testing framework.
+Generated Ada skeletons and harnesses are based on the AUnit testing framework.
 AUnit is an Ada adaptation of the xxxUnit testing frameworks, similar to JUnit
 for Java or CppUnit for C++. While it is advised that gnattest users read the
 AUnit manual, deep knowledge of AUnit is not necessary for using ``gnattest``.
+
+Generated C skeletons are based on Unity, a unit testing framework written in
+C. Unity is bundled with ``gnattest`` and is built and installed by the
+``gnattest setup`` command, so no separate installation is required.
 
 .. _gnattest_setup:
 

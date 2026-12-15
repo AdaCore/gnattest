@@ -7,21 +7,24 @@ TGEN_RTS_BUILD_MODE ?= $(BUILD_MODE)
 PROCESSORS ?= 0
 BUILD_ROOT ?=
 
-ALL_LIBRARY_TYPES = static static-pic relocatable
+ALL_LIBRARY_TYPES = static
 ALL_TGEN_LIBRARY_TYPES = static static-pic relocatable
 ALL_BUILD_MODES = dev prod
 
-# When building the instrumented version, only make the static.
-ifdef INSTRUMENTED
+# gnattest is a tool, so build only the static library. It imports libclang,
+# which ships only as a static library: a shared (relocatable) gnattest library
+# cannot import it, and a position-independent (static-pic) one serves no
+# purpose here.
 LIBRARY_TYPE ?= static
-else
-LIBRARY_TYPE ?= static static-pic relocatable
-endif
 ifdef INSTRUMENTED
 TGEN_LIBRARY_TYPES ?= static
 else
 TGEN_LIBRARY_TYPES ?= $(ALL_TGEN_LIBRARY_TYPES)
 endif
+
+# Pin libclang's own build to static so a stray LIBRARY_TYPE does not leak into
+# it. LIBCLANG_BUILD is the override libclang.gpr checks ahead of LIBRARY_TYPE.
+export LIBCLANG_BUILD = static
 
 INSTR_TARGETS = $(foreach libtype,$(LIBRARY_TYPE),instrument-$(libtype))
 LIB_TARGETS = $(foreach libtype,$(LIBRARY_TYPE),lib-$(libtype))
@@ -66,6 +69,15 @@ endif
 
 # HOST platform
 HOST   := $(shell gcc -dumpmachine)
+# HOST_OS for libclang_common.mk (linux | windows)
+ifneq (,$(findstring mingw32, $(HOST)))
+HOST_OS = windows
+else
+HOST_OS = linux
+endif
+
+include libclang_common.mk
+
 # Get PATH separator for the host
 ifeq ($(strip $(findstring mingw32, $(HOST))),mingw32)
 PSEP = ;
@@ -148,7 +160,8 @@ bin: instrument-static
 		-XXMLADA_BUILD=static \
 		-XGNATTEST_BUILD_MODE=$(GNATTEST_BUILD_MODE) \
 		-XTGEN_RTS_BUILD_MODE=$(TGEN_RTS_BUILD_MODE) \
-		-P $(BIN_PROJECT) ; \
+		-P $(BIN_PROJECT) \
+		-largs $(LD_FLAGS) ; \
 
 
 # Allow for test drivers to be compiled with an externally built gnattest
@@ -278,6 +291,10 @@ install-bin-strip:
 	cp -r "$(BIN)" "$(DESTDIR)/"
 	# Don't strip debug builds
 	test "$(BUILD_MODE)" = dev || strip "$(DESTDIR)/bin/"*
+	# The builtin headers of clang (stddef.h, stdarg.h...), which gnattest
+	# points libclang to when it parses C sources
+	mkdir -p "$(DESTDIR)/share/gnattest/clang"
+	cp -R "$(CLANG_RESOURCE_DIR)/include" "$(DESTDIR)/share/gnattest/clang/"
 
 .PHONY: install-tgen
 install-tgen:

@@ -1,0 +1,6 @@
+description: Check that regenerating C tests never loses or mixes up test
+  code, whatever the sources and the state of the existing test files.
+
+driver: python_script
+control:
+  - [SKIP, 'not native', 'The C test driver is native-only']

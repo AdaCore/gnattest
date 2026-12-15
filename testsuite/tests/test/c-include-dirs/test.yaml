@@ -1,0 +1,4 @@
+description: Resolve a header in a separate project source directory and
+  forward the separate arguments of -include and -D to libclang.
+
+driver: python_script

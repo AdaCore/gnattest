@@ -26,6 +26,8 @@
 --  processing. The short file name is used as a key of the table and as an
 --  argument of all access/update routines.
 
+with GPR2.Containers;
+
 with Test.Common; use Test.Common;
 
 package Test.Skeleton.Source_Table is
@@ -129,25 +131,12 @@ package Test.Skeleton.Source_Table is
    function Next_Source_Name return String;
    --  Returns the name of the next source file stored in the file table.
 
-   ---------------------------------
-   --  Source File location info  --
-   ---------------------------------
-
-   procedure Reset_Location_Iterator;
-   --  Sets the iterator of source locations list to the initial position.
-
-   function Next_Source_Location return String;
-   --  Returns the next source path or an emty string if it's the end of list.
-
    --------------------
    --  Output Setup  --
    --------------------
 
-   procedure Set_Subdir_Output;
-
-   procedure Set_Separate_Root (Max_Common_Root : String);
-
-   procedure Set_Direct_Output;
+   procedure Collect_Output_Sources
+     (Sources, Source_Dirs : out GPR2.Containers.Filename_Set);
 
    procedure Set_Direct_Stub_Output;
 

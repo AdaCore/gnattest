@@ -56,6 +56,7 @@ with GNAT.Strings;
 with Test.Common;                use Test.Common;
 with Test.Instrument;
 with Test.Harness;               use Test.Harness;
+with Test.Skeleton.C;
 with Test.Skeleton.Source_Table; use Test.Skeleton.Source_Table;
 with Test.Mapping;               use Test.Mapping;
 with Test.Stub;
@@ -9253,6 +9254,35 @@ package body Test.Skeleton is
          S_Put_Line (6, """common"");");
          Put_New_Line;
       end if;
+
+      declare
+         Excluded : Srcs.Set;
+      begin
+         for Cur in C_Test_Files.Iterate loop
+            declare
+               Path : constant String := Dest_Maps.Key (Cur);
+            begin
+               if (for some Dir of Out_Dirs =>
+                     Normalize_Pathname (Dir)
+                     = Normalize_Pathname
+                         (Ada.Directories.Containing_Directory (Path)))
+                 and then Test.Skeleton.C.Is_Generated (Path)
+               then
+                  Excluded.Include (Ada.Directories.Simple_Name (Path));
+               end if;
+            end;
+         end loop;
+         if not Excluded.Is_Empty then
+            S_Put (3, "for Excluded_Source_Files use (");
+            for Cur in Excluded.Iterate loop
+               S_Put (0, """" & Srcs.Element (Cur) & """");
+               if Cur /= Excluded.Last then
+                  S_Put (0, ", ");
+               end if;
+            end loop;
+            S_Put_Line (0, ");");
+         end if;
+      end;
 
       S_Put_Line (3, "for Object_Dir use ""test_obj"";");
       declare

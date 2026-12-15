@@ -1,0 +1,5 @@
+description:
+    Check that GNATtest warns about C++ sources and C sources with an
+    unsupported extension. Only the .c file gets a test skeleton.
+
+driver: python_script

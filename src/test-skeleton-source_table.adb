@@ -68,9 +68,6 @@ package body Test.Skeleton.Source_Table is
       --  The source name without directory information and suffix (if any)
       --  is used to create the names of the tree file and ALI files
 
-      Test_Destination : String_Access;
-      --  The path to the corresponding test unit location.
-
       Stub_Destination : String_Access;
       --  The path to the corresponding stub unit location.
 
@@ -113,17 +110,13 @@ package body Test.Skeleton.Source_Table is
 
    use Source_File_Table;
 
-   package Source_File_Locations renames String_Set;
-
    SF_Table : Source_File_Table.Map;
    --  Source Table itself
 
-   SFL_Table : Source_File_Locations.Set;
-   --  A set of paths to source files. Used for creation of project file.
+   Output_Dirs : Dest_Maps.Map;
 
    SF_Process_Iterator : Source_File_Table.Cursor;
    SF_Access_Iterator  : Source_File_Table.Cursor;
-   SFL_Iterator        : Source_File_Locations.Cursor;
 
    Short_Source_Name_String : String_Access;
    Full_Source_Name_String  : String_Access;
@@ -442,13 +435,6 @@ package body Test.Skeleton.Source_Table is
 
       Insert (SF_Table, Full_Source_Name_String.all, New_SF_Record);
 
-      Include
-        (SFL_Table,
-         Normalize_Pathname
-           (Name           => Dir_Name (Full_Source_Name_String.all),
-            Resolve_Links  => False,
-            Case_Sensitive => False));
-
       Sources_Left := Sources_Left + 1;
       Total_Sources := Total_Sources + 1;
 
@@ -481,13 +467,6 @@ package body Test.Skeleton.Source_Table is
       New_SF_Record.Unit_Name := new String'(Uname);
 
       Insert (SF_Table, Full_Source_Name_String.all, New_SF_Record);
-
-      Include
-        (SFL_Table,
-         Normalize_Pathname
-           (Name           => Dir_Name (Full_Source_Name_String.all),
-            Resolve_Links  => False,
-            Case_Sensitive => False));
 
       Cleanup_Source_Name_Strings;
    end Add_Body_To_Process;
@@ -710,14 +689,11 @@ package body Test.Skeleton.Source_Table is
    -----------------------------
 
    function Get_Source_Output_Dir (Source_Name : String) return String is
-      SN : constant String := Normalize_Source_Name (Source_Name);
-      SR : constant SF_Record := Source_File_Table.Element (SF_Table, SN);
+      Cur : constant Dest_Maps.Cursor :=
+        Output_Dirs.Find (Normalize_Source_Name (Source_Name));
    begin
-      if SR.Test_Destination = null then
-         return "";
-      else
-         return SR.Test_Destination.all;
-      end if;
+      return
+        (if Dest_Maps.Has_Element (Cur) then Dest_Maps.Element (Cur) else "");
    end Get_Source_Output_Dir;
 
    ------------------------
@@ -1142,22 +1118,6 @@ package body Test.Skeleton.Source_Table is
       end if;
    end Get_Current_Source_Spec;
 
-   ----------------------------
-   --  Next_Source_Location  --
-   ----------------------------
-
-   function Next_Source_Location return String is
-      Cur : Source_File_Locations.Cursor;
-   begin
-      if SFL_Iterator /= Source_File_Locations.No_Element then
-         Cur := SFL_Iterator;
-         Source_File_Locations.Next (SFL_Iterator);
-         return Source_File_Locations.Element (Cur);
-      else
-         return "";
-      end if;
-   end Next_Source_Location;
-
    ------------------------
    --  Next_Source_Name  --
    ------------------------
@@ -1193,14 +1153,6 @@ package body Test.Skeleton.Source_Table is
    begin
       return Project_File_Table.Element (PF_Table, Project_Name).Is_Library;
    end Project_Is_Library;
-
-   -------------------------------
-   --  Reset_Location_Iterator  --
-   -------------------------------
-   procedure Reset_Location_Iterator is
-   begin
-      SFL_Iterator := First (SFL_Table);
-   end Reset_Location_Iterator;
 
    -----------------------------
    --  Reset_Source_Iterator  --
@@ -1239,98 +1191,26 @@ package body Test.Skeleton.Source_Table is
       Update_SF_Record (Source_Name, Set_Status'Access);
    end Set_Source_Status;
 
-   -------------------------
-   --  Set_Subdir_Output  --
-   -------------------------
+   ----------------------------
+   -- Collect_Output_Sources --
+   ----------------------------
 
-   procedure Set_Subdir_Output is
-      SF_Rec : SF_Record;
+   procedure Collect_Output_Sources
+     (Sources, Source_Dirs : out GPR2.Containers.Filename_Set) is
    begin
-      Increase_Indent (Me, "Set_Subdir_Output");
-
+      Sources.Clear;
+      Source_Dirs.Clear;
       for Cur in SF_Table.Iterate loop
-         SF_Rec := Source_File_Table.Element (Cur);
-
-         Trace (Me, "processing: " & Key (Cur));
-
-         SF_Rec.Test_Destination :=
-           new String'
-             (Dir_Name (SF_Rec.Full_Source_Name.all)
-              & Test_Subdir_Name.all
-              & Dir_Sep);
-
-         Replace (SF_Table, Key (Cur), SF_Rec);
+         declare
+            Name : constant String := Key (Cur);
+         begin
+            Sources.Include (GPR2.Filename_Type (Name));
+            if Element (Cur).Status /= Body_Reference then
+               Source_Dirs.Include (GPR2.Filename_Type (Dir_Name (Name)));
+            end if;
+         end;
       end loop;
-
-      Decrease_Indent (Me);
-
-   end Set_Subdir_Output;
-
-   -------------------------
-   --  Set_Separate_Root  --
-   -------------------------
-
-   procedure Set_Separate_Root (Max_Common_Root : String) is
-      SF_Rec  : SF_Record;
-      Tmp_Str : String_Access;
-
-      Idx : Integer;
-   begin
-      Increase_Indent (Me, "Set_Separate_Root");
-
-      for Cur in SF_Table.Iterate loop
-         SF_Rec := Source_File_Table.Element (Cur);
-
-         Trace (Me, "processing: " & Key (Cur));
-
-         Tmp_Str := new String'(Dir_Name (SF_Rec.Full_Source_Name.all));
-
-         Idx := Max_Common_Root'Last + 1;
-
-         SF_Rec.Test_Destination :=
-           new String'
-             (Separate_Root_Dir.all
-              & Dir_Sep
-              & Tmp_Str.all (Idx .. Tmp_Str.all'Last));
-
-         Replace (SF_Table, Key (Cur), SF_Rec);
-
-         Free (Tmp_Str);
-      end loop;
-
-      Decrease_Indent (Me);
-
-   end Set_Separate_Root;
-
-   -----------------------
-   -- Set_Direct_Output --
-   -----------------------
-
-   procedure Set_Direct_Output is
-      SF_Rec : SF_Record;
-
-      View : GPR2.Project.View.Object;
-
-      TD_Name : constant Virtual_File :=
-        GNATCOLL.VFS.Create (+Test_Dir_Name.all);
-   begin
-      for Cur in SF_Table.Iterate loop
-         SF_Rec := Source_File_Table.Element (Cur);
-
-         if TD_Name.Is_Absolute_Path then
-            SF_Rec.Test_Destination := new String'(Test_Dir_Name.all);
-         else
-            View := Get_GPR2_Owning_View_From_Name (SF_Rec.Full_Source_Name);
-            SF_Rec.Test_Destination :=
-              new String'
-                (View.Object_Directory.String_Value
-                 & Dir_Sep
-                 & Test_Dir_Name.all);
-         end if;
-
-         Replace (SF_Table, Key (Cur), SF_Rec);
-      end loop;
-   end Set_Direct_Output;
+   end Collect_Output_Sources;
 
    ----------------------------
    -- Set_Direct_Stub_Output --
@@ -1377,21 +1257,9 @@ package body Test.Skeleton.Source_Table is
    --------------------
 
    procedure Set_Output_Dir (Source_Name : String; Output_Dir : String) is
-      procedure Set_Destination (SF_Rec : in out SF_Record);
-      --  Set destination to `Output_Dir` in the source file record.
-      --  `Output_Dir` is copied and heap allocated.
-
-      ---------------------
-      -- Set_Destination --
-      ---------------------
-
-      procedure Set_Destination (SF_Rec : in out SF_Record) is
-      begin
-         SF_Rec.Test_Destination := new String'(Output_Dir);
-      end Set_Destination;
    begin
       Trace (Me, "Set_Output_Dir for " & Source_Name);
-      Update_SF_Record (Source_Name, Set_Destination'Access);
+      Output_Dirs.Include (Normalize_Source_Name (Source_Name), Output_Dir);
    end Set_Output_Dir;
 
    ----------------------

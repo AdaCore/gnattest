@@ -1575,6 +1575,7 @@ package body Test.Common is
 
       S_Put (0, ";");
       Put_New_Line;
+
       S_Put (3, "end Compiler;");
    end Write_Additional_Compiler_Flags;
 
@@ -1736,5 +1737,45 @@ package body Test.Common is
    function Belongs_To_Pure_Package
      (Subp : Libadalang.Analysis.Basic_Decl'Class) return Boolean
    is (Subp.P_Has_Aspect (To_Unbounded_Text ("Pure")));
+
+   ---------------------
+   -- Direct_Test_Dir --
+   ---------------------
+
+   function Direct_Test_Dir (Owning_Obj_Dir : String) return String is
+   begin
+      if GNAT.OS_Lib.Is_Absolute_Path (Test_Dir_Name.all) then
+         return Test_Dir_Name.all;
+      end if;
+
+      return
+        Owning_Obj_Dir & GNAT.OS_Lib.Directory_Separator & Test_Dir_Name.all;
+   end Direct_Test_Dir;
+
+   ---------------------
+   -- Subdir_Test_Dir --
+   ---------------------
+
+   function Subdir_Test_Dir (Source_Full_Name : String) return String is
+   begin
+      return
+        Dir_Name (Source_Full_Name)
+        & Test_Subdir_Name.all
+        & GNAT.OS_Lib.Directory_Separator;
+   end Subdir_Test_Dir;
+
+   ---------------
+   -- Root_Dest --
+   ---------------
+
+   function Root_Dest
+     (Dest_Base : String; Source_Dir : String; Base_Len : Natural)
+      return String is
+   begin
+      return
+        Dest_Base
+        & GNAT.OS_Lib.Directory_Separator
+        & Source_Dir (Source_Dir'First + Base_Len .. Source_Dir'Last);
+   end Root_Dest;
 
 end Test.Common;
