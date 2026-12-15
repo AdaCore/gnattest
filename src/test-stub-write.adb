@@ -1675,7 +1675,17 @@ package body Test.Stub.Write is
          end Get_Entity_Id;
 
       begin
-         if Pragma_Name = "import"
+         --  The Import_Function pragma family needs no entity look up as they
+         --  are associated to a pragma Import: remove them.
+
+         if Pragma_Name = "import_function"
+           or else Pragma_Name = "import_procedure"
+           or else Pragma_Name = "import_valued_procedure"
+         then
+            Me.Trace ("Removing pragma " & Image (Pragma_Name));
+            Handle (Prag).Remove_Child;
+
+         elsif Pragma_Name = "import"
            or else Pragma_Name = "interface"
            or else Pragma_Name = "interface_name"
          then

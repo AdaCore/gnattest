@@ -1,5 +1,6 @@
 description: |
-  Check that gnattest stubbing correctly generates stubs for imported subprograms in sub-packages
+  Check stubbing in nested packages with imported subprograms, including
+  overloaded operators and extended import pragmas in the private part.
 
 driver: python_script
 control:
