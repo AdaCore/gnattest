@@ -2929,9 +2929,14 @@ package body TGen.Types.Translation is
                       .As_Derived_Type_Def
                       .F_Subtype_Indication
                       .P_Designated_Type_Decl;
+                  ATR           : constant Translation_Result :=
+                    Translate (Ancestor_Decl, Ctx);
                begin
-                  Trans_Res.Ancestor :=
-                    Record_Typ_Access (Translate (Ancestor_Decl, Ctx).Res);
+                  if ATR.Success and then ATR.Res in Record_Typ_Access then
+                     Trans_Res.Ancestor := Record_Typ_Access (ATR.Res);
+                  else
+                     return (Success => False, others => <>);
+                  end if;
                end;
             end if;
 
@@ -4014,6 +4019,55 @@ package body TGen.Types.Translation is
          end if;
       end Finalize;
 
+      function Has_Abstract_Ancestor (Rec : LAL.Base_Type_Decl) return Boolean
+      with Pre => Rec.P_Is_Record_Type;
+      --  Check if the derived record N has at least one abstract ancestor.
+
+      function Has_Abstract_Ancestor (Rec : LAL.Base_Type_Decl) return Boolean
+      is
+         function Is_Subtype (D : LAL.Base_Type_Decl) return Boolean
+         is (Kind (D.P_Full_View) = Ada_Subtype_Decl);
+
+         function Get_Subtype_Base_Def
+           (S : LAL.Base_Type_Decl) return LAL.Type_Def;
+         --  Go up the subtype chain to find the base type declaration
+
+         function Get_Subtype_Base_Def
+           (S : LAL.Base_Type_Decl) return LAL.Type_Def
+         is
+            Curr : LAL.Base_Type_Decl := S;
+         begin
+            while Is_Subtype (Curr) loop
+               Curr := Curr.As_Subtype_Decl.F_Subtype.P_Designated_Type_Decl;
+            end loop;
+
+            return Curr.P_Full_View.As_Type_Decl.F_Type_Def;
+         end Get_Subtype_Base_Def;
+
+         T_Def : constant LAL.Type_Def :=
+           (if Is_Subtype (Rec)
+            then Get_Subtype_Base_Def (Rec)
+            else Rec.P_Full_View.As_Type_Decl.F_Type_Def);
+      begin
+         if Kind (T_Def) in Ada_Derived_Type_Def_Range then
+            declare
+               Ancestor_Decl : constant Base_Type_Decl :=
+                 Rec
+                   .As_Concrete_Type_Decl
+                   .F_Type_Def
+                   .As_Derived_Type_Def
+                   .F_Subtype_Indication
+                   .P_Designated_Type_Decl;
+            begin
+               return
+                 Rec.P_Is_Abstract_Type
+                 or else Has_Abstract_Ancestor (Ancestor_Decl);
+            end;
+         else
+            return False;
+         end if;
+      end Has_Abstract_Ancestor;
+
       Stack_Cleaner : constant FQN_Auto_Remove_Cur :=
         (Ada.Finalization.Limited_Controlled with null record)
       with Unreferenced;
@@ -4266,12 +4320,20 @@ package body TGen.Types.Translation is
                 (Reason =>
                    To_Unbounded_String ("Classwide types are not supported"),
                  others => <>);
-         elsif Root_Type.P_Is_Abstract_Type then
+         --  TODO: see eng/das/test/gnattest#182
+         --  A type which has an abstract type in its derivation chain
+         --  cannot be supported with the current inner tagged record
+         --  representation. Once this is corrected, the below "if" decision
+         --  should only keep "Root_Type.P_Is_Abstract_Type".
+         elsif Root_Type.P_Is_Abstract_Type or else Has_Abstract_Ancestor (N)
+         then
             Specialized_Res := (Success => True, others => <>);
             Specialized_Res.Res :=
               new Unsupported_Typ'
                 (Reason =>
-                   To_Unbounded_String ("Abstract types are not supported"),
+                   To_Unbounded_String
+                     ("Abstract types and their derived "
+                      & "types are not supported"),
                  others => <>);
          else
             Specialized_Res := Translate_Record_Decl (N, Ctx);
