@@ -628,11 +628,6 @@ package body Test.Stub.Write is
       Cur : constant Element_Node_Trees.Cursor := Cursor;
       ID  : Markered_Data_Id := Generate_MD_Id (Node.Spec);
    begin
-      if Is_Leaf (Cur) and then not Is_Root (Parent (Cur)) then
-         --  Nothing to worry about
-         return;
-      end if;
-
       Trace (Me, "Generating package body for " & Node.Spec_Name.all);
 
       --  Put local declaration section
