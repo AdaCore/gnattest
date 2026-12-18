@@ -4052,9 +4052,7 @@ package body TGen.Types.Translation is
          if Kind (T_Def) in Ada_Derived_Type_Def_Range then
             declare
                Ancestor_Decl : constant Base_Type_Decl :=
-                 Rec
-                   .As_Concrete_Type_Decl
-                   .F_Type_Def
+                 T_Def
                    .As_Derived_Type_Def
                    .F_Subtype_Indication
                    .P_Designated_Type_Decl;
