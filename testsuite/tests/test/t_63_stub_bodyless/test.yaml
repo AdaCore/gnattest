@@ -1,0 +1,7 @@
+description: |
+  Check stubbing for units with only a spec
+    - If the spec is *MISSING* a body, stub the subprogram
+    - If the spec is a null procedure or an expression function, do not stub
+    - Skip nested packages that declare only types
+
+driver: python_script
