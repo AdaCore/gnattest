@@ -1,0 +1,3 @@
+description: Resolve headers implicit in GCC's search path for C skeleton
+  generation. Respect per-file switches and -nostdinc.
+driver: python_script

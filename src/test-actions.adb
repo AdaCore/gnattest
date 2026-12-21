@@ -33,6 +33,8 @@ with GNAT.Directory_Operations;
 with GNAT.OS_Lib; use GNAT.OS_Lib;
 
 with GNATCOLL.JSON; use GNATCOLL.JSON;
+with GNATCOLL.OS.Process;
+with GNATCOLL.Utils;
 with GNATCOLL.VFS;  use GNATCOLL.VFS;
 
 with GPR2.Project.Registry;
@@ -296,13 +298,73 @@ package body Test.Actions is
    -----------------------
 
    procedure Process_C_Sources (Selected : GPR2.Build.Source.Sets.Object) is
+      package Process renames GNATCOLL.OS.Process;
+      use type Process.Argument_List;
+
       Include_Args : Test.Common.String_Lists.List;
+      Last_Probe   : Process.Argument_List;
+      System_Args  : Test.Common.String_Lists.List;
+
+      function Implicit_Includes
+        (Cmd : Process.Argument_List) return Test.Common.String_Lists.List;
+      --  Probe the compiler using `<configured_compiler> -E -v` to retrieve
+      --  implicit include paths and return them as arguments to pass to the
+      --  libclang parsing command (e.g. -idirafter <dir>). Return an empty
+      --  list if the probe fails.
 
       function Clang_Args
         (F : GPR2.Build.Source.Object) return Test.Common.String_Lists.List;
       --  Combine the selected source directories with the preprocessing
       --  switches from F's project. File-specific switches override the
       --  C language switches for that project.
+
+      -----------------------
+      -- Implicit_Includes --
+      -----------------------
+
+      function Implicit_Includes
+        (Cmd : Process.Argument_List) return Test.Common.String_Lists.List
+      is
+         use Ada.Strings.Unbounded;
+         Env      : Process.Environment_Dict;
+         Status   : Integer;
+         Output   : Unbounded_String;
+         In_Paths : Boolean := False;
+         Result   : Test.Common.String_Lists.List;
+      begin
+         Env.Include ("LC_ALL", "C");
+         Output :=
+           Process.Run
+             (Cmd,
+              Env,
+              Inherit_Env       => True,
+              Stdin             => Process.FS.Null_FD,
+              Stderr            => Process.FS.To_Stdout,
+              Universal_Newline => True,
+              Status            => Status);
+
+         if Status = 0 then
+            for Line of
+              GNATCOLL.Utils.Unbounded_String_Array'
+                (GNATCOLL.Utils.Split (To_String (Output), ASCII.LF))
+            loop
+               if Line = "#include <...> search starts here:" then
+                  In_Paths := True;
+                  Result.Append ("-nostdlibinc");
+               elsif In_Paths and then Line = "End of search list." then
+                  return Result;
+               elsif In_Paths and then Element (Line, 1) = ' ' then
+                  Result.Append ("-idirafter");
+                  Result.Append (To_String (Trim (Line, Ada.Strings.Left)));
+               end if;
+            end loop;
+         end if;
+
+         return Test.Common.String_Lists.Empty_List;
+      exception
+         when GNATCOLL.OS.OS_Error =>
+            return Test.Common.String_Lists.Empty_List;
+      end Implicit_Includes;
 
       ----------------
       -- Clang_Args --
@@ -314,6 +376,7 @@ package body Test.Actions is
          use GPR2.Project.Registry.Attribute;
 
          Args       : Test.Common.String_Lists.List := Include_Args;
+         Probe      : Process.Argument_List;
          Attr_Value : GPR2.Project.Attribute.Object;
 
          function Is_Preprocessor_Switch (S : String) return Boolean
@@ -328,6 +391,12 @@ package body Test.Actions is
                 or else S = "-nostdinc"));
          --  Only preprocessor-relevant switches are forwarded to libclang
 
+         function Is_Probe_Switch (S : String) return Boolean
+         is (GNATCOLL.Utils.Starts_With (S, "-B")
+             or else GNATCOLL.Utils.Starts_With (S, "-m")
+             or else GNATCOLL.Utils.Starts_With (S, "-isysroot")
+             or else GNATCOLL.Utils.Starts_With (S, "--sysroot"));
+
          function Takes_Separate_Value (S : String) return Boolean
          is (S
              in "-I"
@@ -336,7 +405,9 @@ package body Test.Actions is
               | "-isystem"
               | "-iquote"
               | "-include"
-              | "--sysroot");
+              | "--sysroot"
+              | "-isysroot"
+              | "-B");
          --  True when S takes its operand from the next project argument
 
          procedure Forward (Switches : GPR2.Project.Attribute.Object);
@@ -355,20 +426,31 @@ package body Test.Actions is
          begin
             for Sw of Switches.Values loop
                if Length (Pending) > 0 then
+                  if Is_Probe_Switch (To_String (Pending)) then
+                     Probe.Append (To_String (Pending));
+                     Probe.Append (Sw.Text);
+                  end if;
+
                   --  Only single-letter options can be joined
                   --  to their value: the others,
                   --  "--sysroot<dir>" say, stay two arguments.
-                  if Length (Pending) = 2 then
+
+                  if To_String (Pending) in "-I" | "-D" | "-U" then
                      Args.Append (To_String (Pending) & Sw.Text);
-                  else
+                  elsif Is_Preprocessor_Switch (To_String (Pending)) then
                      Args.Append (To_String (Pending));
                      Args.Append (Sw.Text);
                   end if;
                   Pending := Null_Unbounded_String;
                elsif Takes_Separate_Value (Sw.Text) then
                   Pending := To_Unbounded_String (Sw.Text);
-               elsif Is_Preprocessor_Switch (Sw.Text) then
-                  Args.Append (Sw.Text);
+               else
+                  if Is_Probe_Switch (Sw.Text) then
+                     Probe.Append (Sw.Text);
+                  end if;
+                  if Is_Preprocessor_Switch (Sw.Text) then
+                     Args.Append (Sw.Text);
+                  end if;
                end if;
             end loop;
             if Length (Pending) > 0 then
@@ -397,6 +479,44 @@ package body Test.Actions is
                   Forward (Attr_Value);
                end if;
             end loop;
+         end if;
+
+         --  Probe the configured C driver for both native and cross builds.
+         --  Skip the probe with -nostdinc to avoid restoring excluded paths.
+         --  Reuse the last result when the probe command is unchanged.
+
+         if Args.Contains ("-nostdinc") then
+            return Args;
+         end if;
+
+         if F.Owning_View.Check_Attribute
+              (Compiler.Driver,
+               Index  => GPR2.Project.Attribute_Index.Create (GPR2.C_Language),
+               Result => Attr_Value)
+           and then Attr_Value.Value.Text /= ""
+         then
+            Probe.Prepend (String (Attr_Value.Value.Text));
+            Probe.Append (Process.Argument_List'["-E", "-v", "-x", "c", "-"]);
+
+            if Probe /= Last_Probe then
+               System_Args := Implicit_Includes (Probe);
+               Last_Probe := Probe;
+            end if;
+
+            if not System_Args.Is_Empty then
+               for Arg of System_Args loop
+                  Args.Append (Arg);
+               end loop;
+               return Args;
+            end if;
+         end if;
+
+         --  If the driver is missing or the probe fails, native builds can
+         --  use Clang's defaults. Cross builds must exclude host system
+         --  headers while keeping Clang's builtin headers.
+
+         if Test.Common.Is_Cross_Target then
+            Args.Append ("-nostdlibinc");
          end if;
          return Args;
       end Clang_Args;
