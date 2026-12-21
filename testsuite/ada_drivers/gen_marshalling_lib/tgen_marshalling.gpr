@@ -10,5 +10,6 @@ project TGen_Marshalling is
    for Main use ("tgen_marshalling.adb");
 
    package Compiler renames Config.Compiler;
+   package Linker renames Config.Linker;
 
 end TGen_Marshalling;

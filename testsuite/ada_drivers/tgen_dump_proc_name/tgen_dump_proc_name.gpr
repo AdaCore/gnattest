@@ -10,4 +10,5 @@ project TGen_Dump_Proc_Name is
    for Main use ("tgen_dump_proc_name.adb");
 
    package Compiler renames Config.Compiler;
+   package Linker renames Config.Linker;
 end TGen_Dump_Proc_Name;

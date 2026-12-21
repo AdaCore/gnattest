@@ -10,4 +10,5 @@ project Light_Marshalling_Lib is
    for Main use ("light_marshalling_lib.adb");
 
    package Compiler renames Config.Compiler;
+   package Linker renames Config.Linker;
 end Light_Marshalling_Lib;
