@@ -222,9 +222,6 @@ package Test.Command_Lines is
 
    package Ada_Version_Switches is new
      Enum_Switches (Descriptor, Ada_Version_Type, Default => Ada_2012);
-   --  These switches are ignored. The tools are tolerant of using newer
-   --  reserved words, such as "interface", as identifiers, so we don't need to
-   --  know the version.
 
    package Ada_Version_Shorthands is new
      Ada_Version_Switches.Set_Shorthands

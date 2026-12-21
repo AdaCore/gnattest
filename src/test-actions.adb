@@ -573,11 +573,56 @@ package body Test.Actions is
 
          return Result;
       end Process_Comma_Separated_String;
+
+      function Effective_Ada_Version return Ada_Version_Type;
+      --  Select the Ada version for the generated harness and stubs.
+      --  An explicit GNATtest version switch takes precedence. Otherwise,
+      --  use the last Ada version switch in the root project's compiler
+      --  switches. Ada 2012 is the default and the minimum in that case
+      --  because generated code can require Ada 2012 features.
+      --
+      --  TGen always uses at least Ada 2012 for its support library and
+      --  generation harness.
+
+      ---------------------------
+      -- Effective_Ada_Version --
+      ---------------------------
+
+      function Effective_Ada_Version return Ada_Version_Type is
+         Version  : constant Ada_Version_Type := Arg (Cmd);
+         Switches : GPR2.Project.Attribute.Object;
+      begin
+         if Present (Cmd, To_All (Version)) then
+            return Version;
+         end if;
+
+         if Root_Prj.Check_Attribute
+              (GPR2.Project.Registry.Attribute.Compiler.Switches,
+               GPR2.Project.Attribute_Index.Create (GPR2.Ada_Language),
+               Result => Switches)
+         then
+            for Switch of reverse Switches.Values loop
+               if Switch.Text in "-gnat2022" | "-gnat2020" then
+                  return Ada_2022;
+               elsif Switch.Text
+                     in "-gnat2012"
+                      | "-gnat12"
+                      | "-gnat2005"
+                      | "-gnat05"
+                      | "-gnat95"
+                      | "-gnat83"
+               then
+                  return Ada_2012;
+               end if;
+            end loop;
+         end if;
+
+         return Version;
+      end Effective_Ada_Version;
    begin
       Test.Common.Verbose := Arg (Cmd, Verbose);
       Test.Common.Quiet := Arg (Cmd, Quiet);
       Test.Common.Instrument := Arg (Cmd, Dump_Test_Inputs);
-      Test.Common.Lang_Version := Arg (Cmd);
 
       --  If the tool project is an aggregate one, exit early and do nothing.
       --  The aggregated projects will be processed in sequence in subprocess
@@ -716,6 +761,7 @@ package body Test.Actions is
       Test.Common.Is_Cross_Target := Project_Tree.Is_Cross_Target;
 
       Root_Prj := Project_Tree.Root_Project;
+      Test.Common.Lang_Version := Effective_Ada_Version;
       Test.Common.Object_Directory :=
         new String'(Root_Prj.Object_Directory.String_Value);
 
