@@ -19,4 +19,9 @@ package body Pkg is
   begin
     null;
   end Test_Derived;
+
+  procedure Test_Subt (Val : Subt) is
+  begin
+    null;
+  end Test_Subt;
 end Pkg;

@@ -25,4 +25,9 @@ package Pkg is
    end record;
 
    procedure Test_Derived (Val : Derived);
+
+   subtype Subt is Derived;
+
+   procedure Test_Subt (Val : Subt);
+
 end Pkg;
